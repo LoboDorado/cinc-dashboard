@@ -20,7 +20,10 @@ import {
   MAX_AGE_DAYS,
   MAX_KEEP_PER_NODE,
   RAW_MESSAGES_MODES,
+  RESOURCES_KEPT_MODES,
+  type ConvergeRunRetention,
   type RawMessagesMode,
+  type ResourcesKeptMode,
   type RetentionSettings,
 } from "@/lib/collector/retention";
 
@@ -181,6 +184,8 @@ function boundedWhole(v: unknown, max: number): number | null {
  * Checks the retention form's values (untrusted, as above) and builds
  * updateCollectorRetention's input, field by field. The bounds are the
  * collector's: 0 to 10,000 kept per node, 0 to 3,650 days, 0 meaning no limit.
+ * `convergeRuns.resources` is optional: the form leaves it out for a
+ * collector older than 0.2.0, and so does the input built here.
  */
 export function toRetentionInput(raw: unknown): Parsed<RetentionSettings> {
   if (!isRecord(raw) || !isRecord(raw.convergeRuns) || !isRecord(raw.complianceReports)) {
@@ -203,15 +208,21 @@ export function toRetentionInput(raw: unknown): Parsed<RetentionSettings> {
   if (!(RAW_MESSAGES_MODES as readonly unknown[]).includes(runs.rawMessages)) {
     return { error: `raw messages must be one of ${RAW_MESSAGES_MODES.join(", ")}` };
   }
+  if (runs.resources !== undefined && !(RESOURCES_KEPT_MODES as readonly unknown[]).includes(runs.resources)) {
+    return { error: `resources kept must be one of ${RESOURCES_KEPT_MODES.join(", ")}` };
+  }
+
+  const convergeRuns: ConvergeRunRetention = {
+    keepPerNode: runs.keepPerNode as number,
+    maxAgeDays: runs.maxAgeDays as number,
+    rawMessages: runs.rawMessages as RawMessagesMode,
+  };
+  if (runs.resources !== undefined) convergeRuns.resources = runs.resources as ResourcesKeptMode;
 
   return {
     ok: true,
     input: {
-      convergeRuns: {
-        keepPerNode: runs.keepPerNode as number,
-        maxAgeDays: runs.maxAgeDays as number,
-        rawMessages: runs.rawMessages as RawMessagesMode,
-      },
+      convergeRuns,
       complianceReports: {
         keepPerNode: reports.keepPerNode as number,
         maxAgeDays: reports.maxAgeDays as number,

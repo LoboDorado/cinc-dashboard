@@ -14,6 +14,7 @@ import {
   resourceStatusLabel,
 } from "@/lib/collector/run-format";
 import type { ConvergeResource } from "@/lib/collector/runs";
+import type { ResourcesKeptMode } from "@/lib/collector/retention";
 
 /**
  * Rows rendered at a time. A real run can have well over a thousand
@@ -156,11 +157,27 @@ const ResourceRow = memo(function ResourceRow({
   );
 });
 
+/** "Showing 3 of 12 ..." under the filters, naming what's counted: every resource, or only those kept. */
+function showingText(shown: number, of: number, filter: string, kept: ResourcesKeptMode): string {
+  const counts = `Showing ${shown.toLocaleString()} of ${of.toLocaleString()}`;
+  if (filter === ALL) return `${counts} ${kept === "changed" ? "kept resources" : "resources"}, in the order they ran.`;
+  const status = `${resourceStatusLabel(filter).toLowerCase()} resources`;
+  return `${counts} ${status}${kept === "changed" ? " among those kept" : ""}, in the order they ran.`;
+}
+
 /**
  * A run's resources, in the order chef-client ran them: filterable by
- * status (with a count for each), each row expanding to its detail.
+ * status (with a count for each), each row expanding to its detail. With
+ * `kept` "changed", the collector stored only the run's updated and failed
+ * resources, so the filters and counts say they're of the kept ones.
  */
-export function RunResources({ resources }: { resources: ConvergeResource[] }) {
+export function RunResources({
+  resources,
+  kept = "all",
+}: {
+  resources: ConvergeResource[];
+  kept?: ResourcesKeptMode;
+}) {
   const baseId = useId();
   const [filter, setFilter] = useState<string>(ALL);
   const [limit, setLimit] = useState(RESOURCE_PAGE_SIZE);
@@ -191,16 +208,27 @@ export function RunResources({ resources }: { resources: ConvergeResource[] }) {
   }
 
   if (resources.length === 0) {
-    return <EmptyState>No resources were reported for this run.</EmptyState>;
+    return (
+      <EmptyState>
+        {kept === "changed"
+          ? "No resource changed or failed in this run, so none were kept."
+          : "No resources were reported for this run."}
+      </EmptyState>
+    );
   }
 
-  const filters = [{ status: ALL, label: "All", count: resources.length }].concat(
+  const trimmed = kept === "changed";
+  const filters = [{ status: ALL, label: trimmed ? "All kept" : "All", count: resources.length }].concat(
     counts.map((c) => ({ ...c, label: resourceStatusLabel(c.status) })),
   );
 
   return (
     <div className="space-y-3">
-      <div role="group" aria-label="Filter resources by status" className="flex flex-wrap gap-2">
+      <div
+        role="group"
+        aria-label={trimmed ? "Filter kept resources by status" : "Filter resources by status"}
+        className="flex flex-wrap gap-2"
+      >
         {filters.map((f) => {
           const pressed = filter === f.status;
           return (
@@ -223,9 +251,7 @@ export function RunResources({ resources }: { resources: ConvergeResource[] }) {
       </div>
 
       <p aria-live="polite" className="text-xs text-muted">
-        Showing {visible.length.toLocaleString()} of {matching.length.toLocaleString()}{" "}
-        {filter === ALL ? "resources" : `${resourceStatusLabel(filter).toLowerCase()} resources`}, in the order they
-        ran.
+        {showingText(visible.length, matching.length, filter, kept)}
       </p>
 
       <div className="-mx-2 overflow-x-auto">

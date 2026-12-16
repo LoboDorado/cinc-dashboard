@@ -10,11 +10,21 @@ import {
   RAW_MESSAGES_DESCRIPTIONS,
   RAW_MESSAGES_LABELS,
   RAW_MESSAGES_MODES,
+  RESOURCES_KEPT_DESCRIPTIONS,
+  RESOURCES_KEPT_LABELS,
+  RESOURCES_KEPT_MODES,
+  RESOURCES_KEPT_RAW_NOTE,
+  RESOURCES_KEPT_SINCE,
+  type ConvergeRunRetention,
   type RawMessagesMode,
+  type ResourcesKeptMode,
   type RetentionSettings,
 } from "@/lib/collector/retention";
 import type { UpdateRetentionResult } from "../actions";
 import { toRetentionInput } from "../input";
+
+const SELECT =
+  "block w-full max-w-sm rounded-md border border-border bg-bg px-3 py-2 text-sm text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50";
 
 function explain(error: string): string {
   if (error === "forbidden") return "You don't have permission to change retention settings.";
@@ -26,6 +36,8 @@ type Fields = {
   runsKeep: string;
   runsAge: string;
   rawMessages: RawMessagesMode;
+  /** Null when the collector is older than 0.2.0: then the PUT leaves it out. */
+  resources: ResourcesKeptMode | null;
   reportsKeep: string;
   reportsAge: string;
 };
@@ -35,6 +47,7 @@ function toFields(s: RetentionSettings): Fields {
     runsKeep: String(s.convergeRuns.keepPerNode),
     runsAge: String(s.convergeRuns.maxAgeDays),
     rawMessages: s.convergeRuns.rawMessages,
+    resources: s.convergeRuns.resources ?? null,
     reportsKeep: String(s.complianceReports.keepPerNode),
     reportsAge: String(s.complianceReports.maxAgeDays),
   };
@@ -86,11 +99,74 @@ function NumberField({
 }
 
 /**
+ * Which of each run's resources to keep, or, for a collector older than
+ * 0.2.0 (`value` null), plain text saying it isn't available: not a
+ * control that would look like it works.
+ */
+function ResourcesKeptField({
+  value,
+  rawMessages,
+  onChange,
+}: {
+  value: ResourcesKeptMode | null;
+  rawMessages: RawMessagesMode;
+  onChange: (value: ResourcesKeptMode) => void;
+}) {
+  if (value === null) {
+    return (
+      <div className="space-y-1">
+        <p className="text-sm text-text">Resources kept per run</p>
+        <p className="text-xs text-muted">
+          Unavailable: needs collector {RESOURCES_KEPT_SINCE} or later. Until then, this collector keeps every resource
+          of each run.
+        </p>
+      </div>
+    );
+  }
+  // Trimming resources while every run keeps its whole message, which lists
+  // them all again, frees little: say so where it's chosen.
+  const savesLittle = value === "changed" && rawMessages === "all";
+  return (
+    <div className="space-y-1">
+      <label htmlFor="retention-resources" className="block text-sm text-text">
+        Resources kept per run
+      </label>
+      <select
+        id="retention-resources"
+        value={value}
+        onChange={(e) => onChange(e.target.value as ResourcesKeptMode)}
+        aria-describedby="retention-resources-description"
+        className={SELECT}
+      >
+        {RESOURCES_KEPT_MODES.map((m) => (
+          <option key={m} value={m}>
+            {RESOURCES_KEPT_LABELS[m]}
+          </option>
+        ))}
+      </select>
+      <p id="retention-resources-description" className="text-xs text-muted">
+        {RESOURCES_KEPT_DESCRIPTIONS[value]} {RESOURCES_KEPT_RAW_NOTE}
+        {savesLittle && (
+          <>
+            {" "}
+            <strong className="font-semibold text-text">
+              Whole messages are kept for every run now, so this alone saves little space.
+            </strong>
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
+/**
  * The collector's retention settings for its org: two limits each for
- * converge runs and compliance reports, and what to keep of each run's whole
- * chef-client message. Without `onSave` (a Platform Read-Only member) it
- * only shows them. The action revalidates the page, so "last changed"
- * updates by itself.
+ * converge runs and compliance reports, what to keep of each run's whole
+ * chef-client message, and (collector 0.2.0 and later) which of each run's
+ * resources to keep. For an older collector, whose settings come without
+ * `resources`, that one is shown as unavailable and left out of the save.
+ * Without `onSave` (a Platform Read-Only member) it only shows them. The
+ * action revalidates the page, so "last changed" updates by itself.
  */
 export function RetentionForm({
   initial,
@@ -115,8 +191,14 @@ export function RetentionForm({
     if (!onSave) return;
     setError(null);
     setStatus(null);
+    const convergeRuns: ConvergeRunRetention = {
+      keepPerNode: num(fields.runsKeep),
+      maxAgeDays: num(fields.runsAge),
+      rawMessages: fields.rawMessages,
+    };
+    if (fields.resources !== null) convergeRuns.resources = fields.resources;
     const check = toRetentionInput({
-      convergeRuns: { keepPerNode: num(fields.runsKeep), maxAgeDays: num(fields.runsAge), rawMessages: fields.rawMessages },
+      convergeRuns,
       complianceReports: { keepPerNode: num(fields.reportsKeep), maxAgeDays: num(fields.reportsAge) },
     });
     if ("error" in check) {
@@ -176,7 +258,7 @@ export function RetentionForm({
                 value={fields.rawMessages}
                 onChange={(e) => set("rawMessages", e.target.value as RawMessagesMode)}
                 aria-describedby="retention-raw-messages-description"
-                className="block w-full max-w-sm rounded-md border border-border bg-bg px-3 py-2 text-sm text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                className={SELECT}
               >
                 {RAW_MESSAGES_MODES.map((m) => (
                   <option key={m} value={m}>
@@ -188,6 +270,11 @@ export function RetentionForm({
                 {RAW_MESSAGES_DESCRIPTIONS[fields.rawMessages]} This dashboard doesn&apos;t show these messages.
               </p>
             </div>
+            <ResourcesKeptField
+              value={fields.resources}
+              rawMessages={fields.rawMessages}
+              onChange={(v) => set("resources", v)}
+            />
           </fieldset>
 
           <fieldset className="space-y-3">

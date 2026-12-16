@@ -9,6 +9,19 @@ version here matches the image tag it was built as.
 
 ## Unreleased
 
+- A collector's Retention tab has a "Resources kept per run" setting
+  (collector 0.2.0 and later): all of each run's resources, or only those
+  that changed or failed. It says plainly that the whole chef-client message
+  still lists every resource, so trimming saves real space only with whole
+  messages kept for each node's newest run only, or not at all. The last
+  pruning pass shows how many runs it trimmed. For an older collector the
+  setting shows as unavailable and is left out of the save, which that
+  collector would refuse. The audited values (`collector_retention.update`)
+  include it when it's sent.
+- A converge run stored with only its changed and failed resources says so
+  above its resources ("12 of 1,240" kept), and its status filter counts
+  only the kept ones.
+
 ## 0.1.6 - 2026-12-16
 
 - A node's page has a Converge runs tab, between Details and Compliance: its

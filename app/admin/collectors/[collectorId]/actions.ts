@@ -24,7 +24,13 @@ import type { CollectorAuditContext, CollectorConnection } from "@/lib/collector
 import { runAction, type ActionResult } from "@/lib/cinc/action";
 import { unansweredMessage } from "@/lib/collector/errors";
 import { toCreateKeyInput, toNamespaceInput, toRetentionInput, type KeyFormValues } from "./input";
-import { RETENTION_UNSUPPORTED, retentionFailure, retentionKeyFix } from "./collector-failure";
+import {
+  RESOURCES_REFUSED,
+  RETENTION_UNSUPPORTED,
+  refusedResourcesField,
+  retentionFailure,
+  retentionKeyFix,
+} from "./collector-failure";
 
 /** A new key's one-time value comes back here and is shown once; it's never stored or logged. */
 export type CreateCollectorKeyResult = { ok: true; name: string; secret: string } | { error: string };
@@ -106,7 +112,10 @@ export type UpdateRetentionResult = { ok: true; retention: CollectorRetention } 
  * Replaces the collector's retention settings for its org. The values are
  * checked here (toRetentionInput) and again by the collector, whose 400
  * message comes back as the error. A 404 (a collector older than 0.1.6) and
- * a 403 (the dashboard's key lacks retention:admin) say what to do about it.
+ * a 403 (the dashboard's key lacks retention:admin) say what to do about it,
+ * and so does a collector older than 0.2.0 refusing the resources setting.
+ * The audit entry (collector_retention.update) records the new values,
+ * resources included when it's sent.
  */
 export async function updateRetentionAction(
   collectorId: string,
@@ -119,6 +128,7 @@ export async function updateRetentionAction(
     try {
       out.retention = await updateCollectorRetention(conn, audit, parsed.input);
     } catch (e) {
+      if (refusedResourcesField(e)) throw new RefusedInput(RESOURCES_REFUSED);
       const failure = retentionFailure(e);
       if (failure?.kind === "unsupported") throw new RefusedInput(RETENTION_UNSUPPORTED);
       if (failure?.kind === "key_forbidden") {

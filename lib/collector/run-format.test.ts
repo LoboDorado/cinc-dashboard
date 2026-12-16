@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import {
   countByStatus,
   hasState,
+  keptResourcesNote,
   recipeLabel,
   resourceLabel,
   resourceStatusLabel,
@@ -88,5 +89,18 @@ describe("hasState", () => {
     expect(hasState({ mode: "0644" })).toBe(true);
     expect(hasState(["a"])).toBe(true);
     expect(hasState("text")).toBe(true);
+  });
+});
+
+describe("keptResourcesNote", () => {
+  test("says how many were kept of the run's total", () => {
+    expect(keptResourcesNote(12, 1240)).toBe(
+      `Only changed and failed resources were kept for this run: 12 of ${(1240).toLocaleString()}.`,
+    );
+    expect(keptResourcesNote(0, 87)).toBe("Only changed and failed resources were kept for this run: 0 of 87.");
+  });
+
+  test("without a total, says only how many were kept", () => {
+    expect(keptResourcesNote(3, null)).toBe("Only changed and failed resources were kept for this run: 3.");
   });
 });

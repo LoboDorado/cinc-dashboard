@@ -446,8 +446,17 @@ const retention = {
     convergeRunsDeleted: 1200,
     complianceReportsDeleted: 45,
     rawMessagesCleared: 300,
+    resourcesTrimmed: null,
     error: "",
   },
+};
+
+// The same settings from collector 0.2.0, which adds the resources setting
+// and counts the runs its pass trimmed.
+const rawRetention020 = {
+  ...rawRetention,
+  converge_runs: { ...rawRetention.converge_runs, resources: "changed" },
+  last_prune: { ...rawRetention.last_prune, resources_trimmed: 80 },
 };
 
 test("getCollectorRetention reads the org's settings and last pass, audited", async () => {
@@ -481,6 +490,45 @@ test("getCollectorRetention reads never-saved defaults with no pass yet", async 
     updatedBy: "",
     lastPrune: null,
   });
+});
+
+test("getCollectorRetention from a collector older than 0.2.0 has no resources setting and no trimmed count", async () => {
+  collectorRequest.mockResolvedValueOnce(rawRetention);
+  const got = await getCollectorRetention(conn, audit);
+  expect(got.convergeRuns).not.toHaveProperty("resources");
+  expect(got.lastPrune?.resourcesTrimmed).toBeNull();
+});
+
+test("getCollectorRetention from collector 0.2.0 reads the resources setting and the runs its pass trimmed", async () => {
+  collectorRequest.mockResolvedValueOnce(rawRetention020);
+  expect(await getCollectorRetention(conn, audit)).toEqual({
+    ...retention,
+    convergeRuns: { ...retention.convergeRuns, resources: "changed" },
+    lastPrune: { ...retention.lastPrune, resourcesTrimmed: 80 },
+  });
+});
+
+test("getCollectorRetention reads resources all, and an unknown resources mode as all, which drops nothing", async () => {
+  for (const [sent, read] of [
+    ["all", "all"],
+    ["some", "all"],
+    ["", "all"],
+  ]) {
+    collectorRequest.mockResolvedValueOnce({
+      ...rawRetention,
+      converge_runs: { ...rawRetention.converge_runs, resources: sent },
+    });
+    expect((await getCollectorRetention(conn, audit)).convergeRuns.resources).toBe(read);
+  }
+  // Not a string (no Go collector sends this) is no setting at all, like a missing one.
+  collectorRequest.mockResolvedValueOnce({
+    ...rawRetention,
+    converge_runs: { ...rawRetention.converge_runs, resources: null },
+    last_prune: { ...rawRetention.last_prune, resources_trimmed: "80" },
+  });
+  const got = await getCollectorRetention(conn, audit);
+  expect(got.convergeRuns).not.toHaveProperty("resources");
+  expect(got.lastPrune?.resourcesTrimmed).toBeNull();
 });
 
 test("getCollectorRetention reads an unknown raw_messages mode as all, which deletes nothing", async () => {
@@ -522,5 +570,38 @@ test("updateCollectorRetention puts exactly the five settings, records them on t
       converge_runs: { keep_per_node: 50, max_age_days: 30, raw_messages: "latest" },
       compliance_reports: { keep_per_node: 1, max_age_days: 0 },
     },
+  });
+});
+
+test("updateCollectorRetention leaves resources out of the body and the audit entry when it isn't set", async () => {
+  collectorRequest.mockResolvedValueOnce(rawRetention);
+  await updateCollectorRetention(conn, audit, {
+    convergeRuns: { keepPerNode: 50, maxAgeDays: 30, rawMessages: "latest" },
+    complianceReports: { keepPerNode: 1, maxAgeDays: 0 },
+  });
+  const opts = requested();
+  const body = opts.body?.json as { converge_runs: Record<string, unknown> };
+  expect(body.converge_runs).not.toHaveProperty("resources");
+  expect(opts.auditDetail).not.toContain("resources");
+});
+
+test("updateCollectorRetention sends resources when it's set, and records it on the audit entry", async () => {
+  collectorRequest.mockResolvedValueOnce(rawRetention020);
+  const saved = await updateCollectorRetention(conn, audit, {
+    convergeRuns: { keepPerNode: 50, maxAgeDays: 30, rawMessages: "none", resources: "changed" },
+    complianceReports: { keepPerNode: 1, maxAgeDays: 0 },
+  });
+  expect(saved.convergeRuns.resources).toBe("changed");
+  const opts = requested();
+  expect(opts.body).toEqual({
+    json: {
+      converge_runs: { keep_per_node: 50, max_age_days: 30, raw_messages: "none", resources: "changed" },
+      compliance_reports: { keep_per_node: 1, max_age_days: 0 },
+    },
+  });
+  expect(opts).toMatchObject({
+    auditAction: "collector_retention.update",
+    auditDetail:
+      "converge_runs(keep_per_node=50,max_age_days=30,raw_messages=none,resources=changed),compliance_reports(keep_per_node=1,max_age_days=0)",
   });
 });

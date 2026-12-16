@@ -1,12 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "@/test/axe";
 import type { RetentionSettings } from "@/lib/collector/retention";
 import { RetentionForm } from "./retention-form";
 
+// A collector older than 0.2.0: its settings come without `resources`.
 const initial: RetentionSettings = {
   convergeRuns: { keepPerNode: 0, maxAgeDays: 0, rawMessages: "all" },
+  complianceReports: { keepPerNode: 0, maxAgeDays: 0 },
+};
+
+// Collector 0.2.0, which has the resources setting.
+const initial020: RetentionSettings = {
+  convergeRuns: { keepPerNode: 0, maxAgeDays: 0, rawMessages: "all", resources: "all" },
   complianceReports: { keepPerNode: 0, maxAgeDays: 0 },
 };
 
@@ -112,10 +119,108 @@ describe("RetentionForm", () => {
   });
 
   it("only shows the settings, with nothing to save, without an action", () => {
+    render(<RetentionForm initial={initial020} onSave={null} />);
+    expect(screen.getByLabelText("Resources kept per run")).toBeDisabled();
+    cleanup();
+
     render(<RetentionForm initial={initial} onSave={null} />);
     expect(screen.getByLabelText("Runs kept per node")).toBeDisabled();
     expect(screen.getByLabelText("Whole chef-client messages")).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Save retention settings" })).not.toBeInTheDocument();
     expect(screen.getByText("Only Platform Admins can change these.")).toBeInTheDocument();
+  });
+});
+
+describe("RetentionForm's resources setting, collector 0.2.0", () => {
+  it("has no axe violations, with the space note showing", async () => {
+    const { container } = render(
+      <RetentionForm
+        initial={{ ...initial020, convergeRuns: { ...initial020.convergeRuns, resources: "changed" } }}
+        onSave={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/so this alone saves little space/)).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it("shows the saved choice, each option explained, with the raw messages note", async () => {
+    const user = userEvent.setup();
+    render(<RetentionForm initial={initial020} onSave={vi.fn()} />);
+    const select = screen.getByLabelText("Resources kept per run");
+    expect(select).toHaveValue("all");
+    expect(screen.getAllByRole("option", { name: /resources/ }).map((o) => o.textContent)).toEqual([
+      "All resources",
+      "Only changed and failed resources",
+    ]);
+    expect(select).toHaveAccessibleDescription(/Every run keeps every resource chef-client reported/);
+    expect(select).toHaveAccessibleDescription(
+      /saves real space only when whole messages are kept for each node's newest run only, or not at all/,
+    );
+
+    await user.selectOptions(select, "changed");
+    expect(select).toHaveAccessibleDescription(/keeps only the resources that were updated or failed/);
+    expect(select).toHaveAccessibleDescription(/total and updated counts stay as chef-client reported them/);
+    expect(select).toHaveAccessibleDescription(/switching back to all resources doesn't restore/);
+  });
+
+  it("says trimming alone saves little only while every run keeps its whole message", async () => {
+    const user = userEvent.setup();
+    render(<RetentionForm initial={initial020} onSave={vi.fn()} />);
+    const select = screen.getByLabelText("Resources kept per run");
+    expect(select).not.toHaveAccessibleDescription(/saves little space/);
+    await user.selectOptions(select, "changed");
+    expect(select).toHaveAccessibleDescription(/Whole messages are kept for every run now, so this alone saves little space/);
+    await user.selectOptions(screen.getByLabelText("Whole chef-client messages"), "latest");
+    expect(select).not.toHaveAccessibleDescription(/saves little space/);
+  });
+
+  it("saves the resources setting with the other five", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockImplementation(async (v: RetentionSettings) => saved(v));
+    render(<RetentionForm initial={initial020} onSave={onSave} />);
+    await user.selectOptions(screen.getByLabelText("Whole chef-client messages"), "none");
+    await user.selectOptions(screen.getByLabelText("Resources kept per run"), "changed");
+    await user.click(screen.getByRole("button", { name: "Save retention settings" }));
+
+    expect(onSave).toHaveBeenCalledWith({
+      convergeRuns: { keepPerNode: 0, maxAgeDays: 0, rawMessages: "none", resources: "changed" },
+      complianceReports: { keepPerNode: 0, maxAgeDays: 0 },
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("Retention settings saved.");
+    expect(screen.getByLabelText("Resources kept per run")).toHaveValue("changed");
+  });
+});
+
+describe("RetentionForm's resources setting, a collector older than 0.2.0", () => {
+  it("has no axe violations", async () => {
+    const { container } = render(<RetentionForm initial={initial} onSave={vi.fn()} />);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it("says it's unavailable, as text rather than a control", () => {
+    render(<RetentionForm initial={initial} onSave={vi.fn()} />);
+    expect(screen.queryByLabelText("Resources kept per run")).not.toBeInTheDocument();
+    expect(screen.getByText("Resources kept per run")).toBeInTheDocument();
+    expect(screen.getByText(/Unavailable: needs collector 0\.2\.0 or later/)).toBeInTheDocument();
+    // The raw messages select and the counts stay, and nothing else is a select.
+    expect(screen.getAllByRole("combobox")).toEqual([screen.getByLabelText("Whole chef-client messages")]);
+  });
+
+  it("saves without the resources setting, which that collector would refuse", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockImplementation(async (v: RetentionSettings) => saved(v));
+    render(<RetentionForm initial={initial} onSave={onSave} />);
+    await user.click(screen.getByRole("button", { name: "Save retention settings" }));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0][0].convergeRuns).not.toHaveProperty("resources");
+    expect(await screen.findByRole("status")).toHaveTextContent("Retention settings saved.");
+  });
+
+  it("shows the setting once a save comes back from an upgraded collector with it", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(saved(initial020));
+    render(<RetentionForm initial={initial} onSave={onSave} />);
+    await user.click(screen.getByRole("button", { name: "Save retention settings" }));
+    expect(await screen.findByLabelText("Resources kept per run")).toHaveValue("all");
   });
 });

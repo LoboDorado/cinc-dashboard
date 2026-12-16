@@ -33,6 +33,7 @@ function run(overrides: Partial<ConvergeRunSummary> = {}): ConvergeRunSummary {
     endTime: "2026-12-16T11:58:12Z",
     totalResourceCount: 120,
     updatedResourceCount: 3,
+    resourcesKept: "all",
     runList: ["role[base]"],
     error: null,
     ...overrides,

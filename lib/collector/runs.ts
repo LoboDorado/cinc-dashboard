@@ -13,6 +13,7 @@ import { toConnection } from "./node-fields";
 import { cincPath } from "../cinc/path";
 import { partitionScoped, type ScopedOutcome } from "../cinc/aggregate";
 import { NODE_RUNS_LIMIT } from "./run-format";
+import { toResourcesKept, type ResourcesKeptMode } from "./retention";
 
 export { NODE_RUNS_LIMIT, RUN_STARTED } from "./run-format";
 
@@ -43,6 +44,12 @@ export type ConvergeRunSummary = {
   endTime: string | null;
   totalResourceCount: number | null;
   updatedResourceCount: number | null;
+  /**
+   * Which resources the collector stored for this run (collector 0.2.0 and
+   * later): "changed" means only updated and failed ones, while the counts
+   * above stay as chef-client sent them. "all" from an older collector.
+   */
+  resourcesKept: ResourcesKeptMode;
   runList: string[];
   error: ConvergeRunError | null;
 };
@@ -81,6 +88,7 @@ export type ConvergeRunDetail = ConvergeRunSummary & { resources: ConvergeResour
 // json.RawMessage on the Go side, so they arrive as nested JSON (or null).
 // The list endpoint always sends Resources and RawMessage as null; the
 // dashboard never reads RawMessage, which can hold the whole node object.
+// ResourcesKept is new in collector 0.2.0, which sends it on both endpoints.
 export type RawConvergeRun = {
   RunID: string;
   Org: string;
@@ -90,6 +98,7 @@ export type RawConvergeRun = {
   EndTime: string | null;
   TotalResourceCount: number | null;
   UpdatedResourceCount: number | null;
+  ResourcesKept?: unknown;
   RunList: unknown;
   Resources: unknown;
   Error: unknown;
@@ -207,6 +216,7 @@ export function toRunSummary(r: RawConvergeRun): ConvergeRunSummary {
     endTime: r.EndTime ?? null,
     totalResourceCount: count(r.TotalResourceCount),
     updatedResourceCount: count(r.UpdatedResourceCount),
+    resourcesKept: toResourcesKept(r.ResourcesKept),
     runList: toRunList(r.RunList),
     error: toRunError(r.Error),
   };

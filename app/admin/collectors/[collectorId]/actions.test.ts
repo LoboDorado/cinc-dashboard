@@ -267,6 +267,41 @@ describe("updateRetentionAction", () => {
     expect(revalidatePath).toHaveBeenCalledWith("/admin/collectors/c1", "layout");
   });
 
+  test("passes the resources setting (collector 0.2.0) through, checked", async () => {
+    const withResources = { ...settings, convergeRuns: { ...settings.convergeRuns, resources: "changed" as const } };
+    const savedWith = { ...saved, convergeRuns: withResources.convergeRuns };
+    updateCollectorRetention.mockResolvedValueOnce(savedWith);
+    await expect(updateRetentionAction("c1", withResources)).resolves.toEqual({ ok: true, retention: savedWith });
+    expect(updateCollectorRetention).toHaveBeenCalledWith(conn, audit, withResources);
+  });
+
+  test("leaves the resources setting out when the form did (a collector older than 0.2.0)", async () => {
+    updateCollectorRetention.mockResolvedValueOnce(saved);
+    await updateRetentionAction("c1", settings);
+    expect(updateCollectorRetention.mock.calls[0][2].convergeRuns).not.toHaveProperty("resources");
+  });
+
+  test("refuses an unknown resources setting without calling the collector", async () => {
+    const res = await updateRetentionAction("c1", {
+      ...settings,
+      convergeRuns: { ...settings.convergeRuns, resources: "some" },
+    } as unknown as typeof settings);
+    expect(res).toEqual({ error: "resources kept must be one of all, changed" });
+    expect(updateCollectorRetention).not.toHaveBeenCalled();
+  });
+
+  test("explains a collector older than 0.2.0 refusing the resources setting", async () => {
+    updateCollectorRetention.mockRejectedValueOnce(
+      new CollectorError(400, { error: ['invalid JSON body: json: unknown field "resources"'] }),
+    );
+    const res = await updateRetentionAction("c1", {
+      ...settings,
+      convergeRuns: { ...settings.convergeRuns, resources: "changed" },
+    });
+    expect(res).toEqual({ error: expect.stringMatching(/older than 0\.2\.0, so it refused the resources setting/) });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
   test("refuses out-of-bounds values without calling the collector", async () => {
     const res = await updateRetentionAction("c1", {
       ...settings,

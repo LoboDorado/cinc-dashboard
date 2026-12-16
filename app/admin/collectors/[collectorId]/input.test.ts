@@ -199,6 +199,27 @@ describe("toRetentionInput", () => {
     ).toEqual({ error: "raw messages must be one of all, latest, none" });
   });
 
+  test("takes the resources setting (collector 0.2.0) when it's there", () => {
+    for (const resources of ["all", "changed"]) {
+      const v = { ...valid, convergeRuns: { ...valid.convergeRuns, resources } };
+      expect(toRetentionInput(v)).toEqual({ ok: true, input: v });
+    }
+  });
+
+  test("leaves the resources setting out when the form did, for a collector older than 0.2.0", () => {
+    const res = toRetentionInput(valid);
+    if (!("ok" in res)) throw new Error("expected the input");
+    expect(res.input.convergeRuns).not.toHaveProperty("resources");
+  });
+
+  test("refuses an unknown resources setting, or null", () => {
+    for (const resources of ["some", "", null, 1, ["changed"]]) {
+      expect(toRetentionInput({ ...valid, convergeRuns: { ...valid.convergeRuns, resources } })).toEqual({
+        error: "resources kept must be one of all, changed",
+      });
+    }
+  });
+
   test("refuses anything not shaped like the form", () => {
     expect(toRetentionInput(null)).toEqual({ error: "invalid input" });
     expect(toRetentionInput({ convergeRuns: valid.convergeRuns })).toEqual({ error: "invalid input" });

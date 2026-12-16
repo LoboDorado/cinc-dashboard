@@ -71,8 +71,10 @@ dashboard also manages it:
   with a preset or custom permissions, an expiry that defaults to 90 days, and
   the key shown once; revoke), its profile **Namespaces**, its **Profile
   publishers**, and its **Retention** (collector 0.1.6 and later: how many
-  converge runs and compliance reports it keeps per node, for how long, and
-  whether it keeps each run's whole chef-client message). Platform members can
+  converge runs and compliance reports it keeps per node, for how long,
+  whether it keeps each run's whole chef-client message, and, from collector
+  0.2.0, whether each run keeps all its resources or only those that changed
+  or failed). Platform members can
   view them; only Platform Admins change anything. The API keys tab also shows
   what the dashboard's own key for that collector may do, and warns unless it
   has the collector's `admin` preset, which these tabs need.

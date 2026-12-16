@@ -5,7 +5,7 @@ import { DetailSection, FieldGrid, Field, RunList } from "@/components/details/p
 import { RunStatusBadge } from "@/components/runs/run-status-badge";
 import { RunResources } from "@/components/runs/run-resources";
 import { elapsedMs, formatDuration } from "@/lib/time";
-import { RUN_STARTED } from "@/lib/collector/run-format";
+import { RUN_STARTED, keptResourcesNote } from "@/lib/collector/run-format";
 import type { ConvergeRunDetail, ConvergeRunError } from "@/lib/collector/runs";
 
 const MESSAGE = "whitespace-pre-wrap break-words font-mono text-xs";
@@ -99,7 +99,14 @@ export function ConvergeRunDetails({ run }: { run: ConvergeRunDetail }) {
       {(run.status === "failure" || run.error) && <RunErrorSection error={run.error} />}
 
       <DetailSection title="Resources">
-        <RunResources resources={run.resources} />
+        {run.resourcesKept === "changed" && (
+          <p className="text-sm text-muted">
+            {keptResourcesNote(run.resources.length, run.totalResourceCount)} The collector&apos;s retention settings
+            dropped the rest (up to date, skipped or unprocessed); the summary&apos;s counts are as chef-client reported
+            them.
+          </p>
+        )}
+        <RunResources resources={run.resources} kept={run.resourcesKept} />
       </DetailSection>
     </div>
   );

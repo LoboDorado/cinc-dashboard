@@ -47,6 +47,16 @@ export function countByStatus(resources: readonly Pick<ConvergeResource, "status
   return [...known, ...others].map((status) => ({ status, count: counts.get(status)! }));
 }
 
+/**
+ * The run page's note for a run stored with only its changed and failed
+ * resources: how many it kept (the stored list) of how many chef-client
+ * reported (the run's total, when it sent one).
+ */
+export function keptResourcesNote(kept: number, total: number | null): string {
+  const lead = "Only changed and failed resources were kept for this run";
+  return total === null ? `${lead}: ${kept.toLocaleString()}.` : `${lead}: ${kept.toLocaleString()} of ${total.toLocaleString()}.`;
+}
+
 /** Chef's own way of naming a resource: `type[name]`. */
 export function resourceLabel(r: Pick<ConvergeResource, "type" | "name">): string {
   return `${r.type}[${r.name}]`;

@@ -62,6 +62,7 @@ function run(overrides: Partial<ConvergeRunDetail> = {}): ConvergeRunDetail {
     endTime: "2026-12-16T10:03:12Z",
     totalResourceCount: 5,
     updatedResourceCount: 1,
+    resourcesKept: "all",
     runList: ["role[base]", "recipe[web::default]"],
     error: {
       class: "Mixlib::ShellOut::ShellCommandFailed",
@@ -138,6 +139,55 @@ describe("ConvergeRunDetails", () => {
     const user = userEvent.setup();
     const { container } = render(<ConvergeRunDetails run={run()} />);
     await user.click(screen.getByRole("button", { name: "template[/etc/nginx/nginx.conf]" }));
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe("ConvergeRunDetails for a run stored with only its changed and failed resources", () => {
+  const kept = RESOURCES.filter((r) => r.status === "updated" || r.status === "failed");
+  const trimmed = run({ resourcesKept: "changed", totalResourceCount: 1240, updatedResourceCount: 1, resources: kept });
+
+  it("says so above the resources table, with how many were kept of the run's total", () => {
+    render(<ConvergeRunDetails run={trimmed} />);
+    const note = screen.getByText(/Only changed and failed resources were kept for this run/);
+    expect(note).toHaveTextContent(
+      `Only changed and failed resources were kept for this run: 2 of ${(1240).toLocaleString()}.`,
+    );
+    // Above the filters and the table, in the Resources section.
+    const group = screen.getByRole("group", { name: "Filter kept resources by status" });
+    expect(note.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The summary's counts stay as chef-client sent them.
+    expect(screen.getByText(`1 updated of ${(1240).toLocaleString()}`)).toBeInTheDocument();
+  });
+
+  it("says nothing of it for a run that kept every resource", () => {
+    render(<ConvergeRunDetails run={run()} />);
+    expect(screen.queryByText(/Only changed and failed resources were kept/)).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Filter resources by status" })).toBeInTheDocument();
+  });
+
+  it("makes the status filter's counts refer to the kept resources", async () => {
+    const user = userEvent.setup();
+    render(<ConvergeRunDetails run={trimmed} />);
+    const group = screen.getByRole("group", { name: "Filter kept resources by status" });
+    expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "All kept (2)",
+      "Failed (1)",
+      "Updated (1)",
+    ]);
+    expect(screen.getByText("Showing 2 of 2 kept resources, in the order they ran.")).toBeInTheDocument();
+    await user.click(within(group).getByRole("button", { name: "Failed (1)" }));
+    expect(screen.getByText("Showing 1 of 1 failed resources among those kept, in the order they ran.")).toBeInTheDocument();
+  });
+
+  it("explains a trimmed run that kept none, without a total", () => {
+    render(<ConvergeRunDetails run={{ ...trimmed, totalResourceCount: null, resources: [] }} />);
+    expect(screen.getByText(/kept for this run: 0\./)).toBeInTheDocument();
+    expect(screen.getByText("No resource changed or failed in this run, so none were kept.")).toBeInTheDocument();
+  });
+
+  it("has no axe violations", async () => {
+    const { container } = render(<ConvergeRunDetails run={trimmed} />);
     expect(await axe(container)).toHaveNoViolations();
   });
 });

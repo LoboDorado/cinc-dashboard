@@ -19,7 +19,9 @@ import { COLLECTOR_TIMEOUT_MS, toConnection } from "./node-fields";
 import type { CollectorGrant, CollectorKeyPreset } from "./permissions";
 import {
   RAW_MESSAGES_MODES,
+  toResourcesKept,
   type CollectorRetention,
+  type ConvergeRunRetention,
   type RawMessagesMode,
   type RetentionPrune,
   type RetentionSettings,
@@ -436,10 +438,12 @@ export async function uploadCollectorProfile(
 // --- retention ----------------------------------------------------------------
 
 // GET/PUT /api/v0/retention's body. Unlike the PascalCase store records
-// above, it has explicit snake_case json tags.
+// above, it has explicit snake_case json tags. converge_runs.resources and
+// last_prune.resources_trimmed are new in collector 0.2.0: an older one
+// leaves both out.
 type RawRetention = {
   org: string;
-  converge_runs: { keep_per_node: number; max_age_days: number; raw_messages: string } | null;
+  converge_runs: { keep_per_node: number; max_age_days: number; raw_messages: string; resources?: unknown } | null;
   compliance_reports: { keep_per_node: number; max_age_days: number } | null;
   updated_at: string | null;
   updated_by: string;
@@ -448,6 +452,7 @@ type RawRetention = {
     converge_runs_deleted: number;
     compliance_reports_deleted: number;
     raw_messages_cleared: number;
+    resources_trimmed?: unknown;
     error: string;
   } | null;
 };
@@ -469,6 +474,7 @@ function toPrune(p: RawRetention["last_prune"]): RetentionPrune | null {
     convergeRunsDeleted: whole(p.converge_runs_deleted),
     complianceReportsDeleted: whole(p.compliance_reports_deleted),
     rawMessagesCleared: whole(p.raw_messages_cleared),
+    resourcesTrimmed: typeof p.resources_trimmed === "number" ? whole(p.resources_trimmed) : null,
     error: typeof p.error === "string" ? p.error : "",
   };
 }
@@ -476,13 +482,18 @@ function toPrune(p: RawRetention["last_prune"]): RetentionPrune | null {
 function toRetention(r: RawRetention): CollectorRetention {
   const runs = r.converge_runs ?? { keep_per_node: 0, max_age_days: 0, raw_messages: "all" };
   const reports = r.compliance_reports ?? { keep_per_node: 0, max_age_days: 0 };
+  const convergeRuns: ConvergeRunRetention = {
+    keepPerNode: whole(runs.keep_per_node),
+    maxAgeDays: whole(runs.max_age_days),
+    rawMessages: rawMessagesMode(runs.raw_messages),
+  };
+  // Left out, not defaulted, when the collector didn't send it: that's how
+  // the form knows it's older than 0.2.0, and the PUT must leave it out too.
+  // A value it doesn't know reads as "all", like raw_messages above.
+  if (typeof runs.resources === "string") convergeRuns.resources = toResourcesKept(runs.resources);
   return {
     org: r.org ?? "",
-    convergeRuns: {
-      keepPerNode: whole(runs.keep_per_node),
-      maxAgeDays: whole(runs.max_age_days),
-      rawMessages: rawMessagesMode(runs.raw_messages),
-    },
+    convergeRuns,
     complianceReports: {
       keepPerNode: whole(reports.keep_per_node),
       maxAgeDays: whole(reports.max_age_days),
@@ -500,8 +511,9 @@ function toRetention(r: RawRetention): CollectorRetention {
 function retentionAuditDetail(s: RetentionSettings): string {
   const runs = s.convergeRuns;
   const reports = s.complianceReports;
+  const resources = runs.resources === undefined ? "" : `,resources=${runs.resources}`;
   return (
-    `converge_runs(keep_per_node=${runs.keepPerNode},max_age_days=${runs.maxAgeDays},raw_messages=${runs.rawMessages}),` +
+    `converge_runs(keep_per_node=${runs.keepPerNode},max_age_days=${runs.maxAgeDays},raw_messages=${runs.rawMessages}${resources}),` +
     `compliance_reports(keep_per_node=${reports.keepPerNode},max_age_days=${reports.maxAgeDays})`
   );
 }
@@ -524,18 +536,24 @@ export async function getCollectorRetention(
  * as saved. Needs retention:admin. 400 with a message for a value out of
  * bounds; 404 from a collector older than 0.1.6. The collector deletes what
  * the new settings no longer keep in the background (hourly by default).
+ * `convergeRuns.resources` is sent only when it's set: a collector older
+ * than 0.2.0 refuses the field with 400, and 0.2.0 keeps the saved value
+ * when it's absent.
  */
 export async function updateCollectorRetention(
   conn: CollectorConnection,
   audit: CollectorAuditContext,
   settings: RetentionSettings,
 ): Promise<CollectorRetention> {
-  // Field by field, never spread: the collector wants exactly these five.
+  // Field by field, never spread: the collector wants exactly these five,
+  // and the sixth only when it's set.
+  const resources = settings.convergeRuns.resources;
   const body = {
     converge_runs: {
       keep_per_node: settings.convergeRuns.keepPerNode,
       max_age_days: settings.convergeRuns.maxAgeDays,
       raw_messages: settings.convergeRuns.rawMessages,
+      ...(resources === undefined ? {} : { resources }),
     },
     compliance_reports: {
       keep_per_node: settings.complianceReports.keepPerNode,

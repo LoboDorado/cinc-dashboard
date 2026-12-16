@@ -1,6 +1,6 @@
 import { Card } from "@/components/ui/card";
 import { getCollectorRetention, getCollectorWhoami } from "@/lib/collector/library";
-import type { CollectorRetention } from "@/lib/collector/retention";
+import { pruneSummary, type CollectorRetention } from "@/lib/collector/retention";
 import { updateRetentionAction } from "../actions";
 import { RETENTION_UNSUPPORTED, retentionFailure, retentionKeyFix, type RetentionFailure } from "../collector-failure";
 import { formatWhen } from "../format";
@@ -19,10 +19,6 @@ async function settleRetention(p: Promise<CollectorRetention>): Promise<Retentio
     if (failure === null) throw e;
     return { ok: false, failure };
   }
-}
-
-function plural(n: number, one: string, many: string): string {
-  return `${n.toLocaleString()} ${n === 1 ? one : many}`;
 }
 
 /** When the settings last changed, and what the collector's last pruning pass did. */
@@ -49,9 +45,7 @@ function RetentionStatus({ retention }: { retention: CollectorRetention }) {
           <dd className="text-text">
             {prune ? (
               <>
-                {formatWhen(prune.at)}: deleted {plural(prune.convergeRunsDeleted, "converge run", "converge runs")} and{" "}
-                {plural(prune.complianceReportsDeleted, "compliance report", "compliance reports")}, and cleared{" "}
-                {plural(prune.rawMessagesCleared, "raw message", "raw messages")}
+                {formatWhen(prune.at)}: {pruneSummary(prune)}
               </>
             ) : (
               "None yet"

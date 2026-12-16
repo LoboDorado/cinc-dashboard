@@ -55,9 +55,19 @@ describe("toRunSummary", () => {
       endTime: "2026-12-16T10:03:00Z",
       totalResourceCount: 120,
       updatedResourceCount: 3,
+      resourcesKept: "all",
       runList: ["role[base]", "recipe[web::default]"],
       error: null,
     });
+  });
+
+  test("reads ResourcesKept (collector 0.2.0), and a missing or unknown one as all", () => {
+    expect(toRunSummary(rawRun({ ResourcesKept: "changed" })).resourcesKept).toBe("changed");
+    expect(toRunSummary(rawRun({ ResourcesKept: "all" })).resourcesKept).toBe("all");
+    // A collector older than 0.2.0 doesn't send it.
+    expect(toRunSummary(rawRun()).resourcesKept).toBe("all");
+    expect(toRunSummary(rawRun({ ResourcesKept: null })).resourcesKept).toBe("all");
+    expect(toRunSummary(rawRun({ ResourcesKept: "some" })).resourcesKept).toBe("all");
   });
 
   test("a run_start-only row has no end, counts or run list", () => {
@@ -204,6 +214,22 @@ describe("toRunDetail", () => {
 
   test("a run with no resources (null) has an empty list", () => {
     expect(toRunDetail(rawRun({ Resources: null })).resources).toEqual([]);
+  });
+
+  test("a trimmed run keeps its stored resources, its counts as sent, and says it was trimmed", () => {
+    const detail = toRunDetail(
+      rawRun({
+        ResourcesKept: "changed",
+        TotalResourceCount: 1240,
+        UpdatedResourceCount: 11,
+        Resources: [
+          { type: "template", name: "/etc/motd", status: "updated" },
+          { type: "execute", name: "reload", status: "failed" },
+        ],
+      }),
+    );
+    expect(detail).toMatchObject({ resourcesKept: "changed", totalResourceCount: 1240, updatedResourceCount: 11 });
+    expect(detail.resources.map((r) => r.status)).toEqual(["updated", "failed"]);
   });
 });
 

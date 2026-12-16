@@ -46,6 +46,21 @@ export function retentionFailure(e: unknown): RetentionFailure | null {
 export const RETENTION_UNSUPPORTED =
   "This collector is older than 0.1.6, which added retention settings. Upgrade it to set retention here.";
 
+/**
+ * True for a collector older than 0.2.0 refusing a PUT's
+ * converge_runs.resources: it decodes the body strictly, so the field is a
+ * 400 `invalid JSON body: json: unknown field "resources"`. The form leaves
+ * the field out for a collector whose GET lacked it, so this only happens
+ * if the collector was downgraded after the page loaded.
+ */
+export function refusedResourcesField(e: unknown): boolean {
+  return isCollectorError(e) && e.status === 400 && e.messages.some((m) => m.includes('unknown field "resources"'));
+}
+
+/** What the action says when that happens. */
+export const RESOURCES_REFUSED =
+  "This collector is older than 0.2.0, so it refused the resources setting. Reload the page to see what it supports.";
+
 /** The collector CLI command that gives the dashboard's key retention:admin (with every other admin permission). */
 export function retentionKeyFix(keyName: string): string {
   return `cinc-collector token update -name ${keyName} -preset admin`;

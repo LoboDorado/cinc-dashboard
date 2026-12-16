@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, test } from "vitest";
 import { CollectorError } from "@/lib/collector/errors";
-import { collectorFailureMessage, retentionFailure, retentionKeyFix } from "./collector-failure";
+import { collectorFailureMessage, refusedResourcesField, retentionFailure, retentionKeyFix } from "./collector-failure";
 
 function fetchFailed(): TypeError {
   return new TypeError("fetch failed");
@@ -59,4 +59,15 @@ test("retentionFailure explains anything else collectorFailureMessage does, and 
 
 test("retentionKeyFix names the key in the collector's token update command", () => {
   expect(retentionKeyFix("cinc-dashboard")).toBe("cinc-collector token update -name cinc-dashboard -preset admin");
+});
+
+test("refusedResourcesField spots an older collector's strict decoder refusing converge_runs.resources, and nothing else", () => {
+  expect(
+    refusedResourcesField(new CollectorError(400, { error: ['invalid JSON body: json: unknown field "resources"'] })),
+  ).toBe(true);
+  expect(
+    refusedResourcesField(new CollectorError(400, { error: ["converge_runs.resources must be \"all\" or \"changed\""] })),
+  ).toBe(false);
+  expect(refusedResourcesField(new CollectorError(500, { error: ['unknown field "resources"'] }))).toBe(false);
+  expect(refusedResourcesField(new Error('unknown field "resources"'))).toBe(false);
 });
