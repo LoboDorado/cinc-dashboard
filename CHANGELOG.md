@@ -9,6 +9,12 @@ version here matches the image tag it was built as.
 
 ## Unreleased
 
+- The sidebar is the same on every page. Opening a node (or any other
+  object) from an aggregated list used to add the org's Dashboard at the
+  top and its Role grants at the bottom. The breadcrumb's org link still
+  reaches the org's Dashboard, which now has a Role grants button for an
+  account that can manage them.
+
 ## 0.2.0 - 2026-12-16
 
 - A collector's Retention tab has a "Resources kept per run" setting

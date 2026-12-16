@@ -73,13 +73,15 @@ test("falls back to the raw server id if the name lookup comes back empty", asyn
   expect(el.props.serverName).toBe("s1");
 });
 
-test("threads canManageRoleGrants through as the shell's canManageRoles prop", async () => {
+// The sidebar is the same on every page, so the shell no longer needs to
+// know whether this account manages the org's role grants: the org's
+// Dashboard links to them instead (its page.test.tsx).
+test("doesn't give the shell a role-grants flag", async () => {
   requireScopeAccess.mockResolvedValueOnce(true);
   listReachableOrgs.mockResolvedValueOnce([{ name: "acme" }]);
-  canManageRoleGrants.mockResolvedValueOnce(true);
   const el = await render("s1", "acme");
-  expect(canManageRoleGrants).toHaveBeenCalledWith("acct-1", "s1", "acme");
-  expect(el.props.canManageRoles).toBe(true);
+  expect(el.props).not.toHaveProperty("canManageRoles");
+  expect(canManageRoleGrants).not.toHaveBeenCalled();
 });
 
 test("404s a bogus org the account has no grant for", async () => {

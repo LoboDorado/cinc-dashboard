@@ -6,7 +6,6 @@ import {
   listReachableOrgs,
   getServerName,
   isPlatformMemberAccount,
-  canManageRoleGrants,
 } from "@/lib/admin/access";
 import { AppShell } from "@/components/app-shell";
 import { APP_VERSION } from "@/lib/version";
@@ -32,11 +31,10 @@ export default async function OrgLayout({
   // object search; the old ServerSwitcher's full listReachableServers is gone
   // now that there's no server picker left to feed -- a plain name lookup for
   // the breadcrumb is all that's needed.
-  const [orgs, serverName, isPlatformMember, canManageRoles] = await Promise.all([
+  const [orgs, serverName, isPlatformMember] = await Promise.all([
     listReachableOrgs(account.id, server),
     getServerName(server),
     isPlatformMemberAccount(account.id),
-    canManageRoleGrants(account.id, server, org),
   ]);
 
   return (
@@ -47,7 +45,6 @@ export default async function OrgLayout({
       orgs={orgs}
       displayName={account.displayName}
       isPlatformMember={isPlatformMember}
-      canManageRoles={canManageRoles}
       version={APP_VERSION}
     >
       {children}
