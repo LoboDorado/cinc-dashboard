@@ -9,6 +9,8 @@ version here matches the image tag it was built as.
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-16
+
 - A collector's Retention tab has a "Resources kept per run" setting
   (collector 0.2.0 and later): all of each run's resources, or only those
   that changed or failed. It says plainly that the whole chef-client message
