@@ -9,6 +9,8 @@ version here matches the image tag it was built as.
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-16
+
 - A Platform Admin can delete a person's account, local or LDAP, from its
   page (Admin → Accounts). Its role and Profile Publisher grants go with it,
   so a session it still has loses access at once; the audit log keeps its
