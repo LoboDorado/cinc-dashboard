@@ -246,3 +246,20 @@ test("requireOrgAccessMany allows a reachable org and denies an unreachable one"
   expect(result.denied).toEqual([{ serverId: "s1", org: "other-org" }]);
   expect(recordAudit).not.toHaveBeenCalled();
 });
+
+// An account's grants include those of the LDAP groups it was in at its last
+// sign-in (migration 0011): the queries deciding what it may do read both.
+test("an account's grants and reachable servers include its groups' grants", async () => {
+  query.mockResolvedValueOnce({ rows: [{ role: "platform_admin", server_id: null, org: null, object_types: [] }] });
+  const { loadGrants, listReachableServers } = await import("./access");
+  await expect(loadGrants("acct-1")).resolves.toEqual([
+    { role: "platform_admin", serverId: null, org: null, objectTypes: [] },
+  ]);
+  const [sql, params] = query.mock.calls[0] as [string, unknown[]];
+  expect(sql).toContain("dashboard_group_memberships m WHERE m.account_id = $1");
+  expect(params).toEqual(["acct-1"]);
+
+  query.mockResolvedValueOnce({ rows: [] });
+  await listReachableServers("acct-1");
+  expect(query.mock.calls[1][0]).toContain("dashboard_group_memberships m WHERE m.account_id = $1");
+});

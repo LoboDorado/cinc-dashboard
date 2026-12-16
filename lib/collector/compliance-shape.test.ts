@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, test } from "vitest";
-import { toSummary, toProfile, type RawComplianceReport } from "./compliance-shape";
+import { toSummary, toProfile, toDetail, reportStatusMessage, type RawComplianceReport } from "./compliance-shape";
 
 function rawReport(overrides: Partial<Record<string, unknown>> = {}): RawComplianceReport {
   return {
@@ -54,4 +54,21 @@ test("toProfile carries a control's tags through unparsed", () => {
 test("toProfile defaults a control's tags to undefined when absent", () => {
   const profile = toProfile({ name: "p", controls: [{ id: "c1", impact: 0, results: [] }] });
   expect(profile.controls[0].tags).toBeUndefined();
+});
+
+test("toDetail reads why a scan couldn't run from the raw report's status_message", () => {
+  const detail = toDetail(
+    rawReport({
+      Status: "failed",
+      ControlsPassed: 0,
+      RawReport: { status: "failed", status_message: "  Don't understand inspec profile in \"/tmp/x\".\n", profiles: [] },
+    }),
+  );
+  expect(detail.statusMessage).toBe("Don't understand inspec profile in \"/tmp/x\".");
+});
+
+test("reportStatusMessage is null when the raw report has no usable status_message", () => {
+  for (const raw of [undefined, null, "text", {}, { status_message: "" }, { status_message: "   " }, { status_message: 3 }]) {
+    expect(reportStatusMessage(raw)).toBeNull();
+  }
 });

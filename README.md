@@ -34,6 +34,9 @@ audit log, attributing the real account behind each shared-identity request.
   by default; optionally bind against an external directory instead
   (`AUTH_MODE=ldap`). Either way, authentication only unlocks a *dashboard*
   account — it's decoupled from any particular Cinc Server's own users.
+  With LDAP, a directory group can be an account too: grant it roles, and its
+  members sign in with their directory password and get them, with no
+  account of their own to create first.
 - **No standing bootstrap admin.** A brand-new install has no accounts and no
   env-seeded admin. On first boot it prints a one-time setup token to the
   logs; visit `/setup` with that token to create the first account, granted
@@ -52,13 +55,48 @@ Editing cookbook or policy content, and uploading cookbooks, remain out of scope
 for this version. Clients can be created and deleted but not edited (a client's
 private key is shown once at creation and is never retrievable again).
 
+## Cinc Collector and the profile library
+
+A registered Cinc Collector feeds each node's Converge runs and Compliance
+history, the fleet-wide Compliance page, and the Nodes attribute filters. A
+node's **Converge runs** tab lists its newest 50 chef-client runs (status,
+start, duration, resources updated, and a failed run's error); each opens a
+run page with the run's error (Chef's description and the backtrace) and its
+resources, filterable by status and expandable to their error, guard, diff,
+and state before and after. For a collector with a profile library
+(namespaces and permissioned API keys, described in its `docs/API.md`), the
+dashboard also manages it:
+
+- **Admin → Collectors → a collector** has tabs for its **API keys** (create
+  with a preset or custom permissions, an expiry that defaults to 90 days, and
+  the key shown once; revoke), its profile **Namespaces**, its **Profile
+  publishers**, and its **Retention** (collector 0.1.6 and later: how many
+  converge runs and compliance reports it keeps per node, for how long, and
+  whether it keeps each run's whole chef-client message). Platform members can
+  view them; only Platform Admins change anything. The API keys tab also shows
+  what the dashboard's own key for that collector may do, and warns unless it
+  has the collector's `admin` preset, which these tabs need.
+- **Profiles** (`/compliance/profiles`) browses a collector's InSpec profiles
+  (namespace → profile → version) and downloads tarballs. Profile Publishers
+  and Platform Admins also publish a `.tar.gz` (up to 64 MiB) and delete
+  versions there. A collector shows there for Platform members, its Profile
+  Publishers, and anyone with access to a server linked to it.
+- **Profile Publisher** is granted per collector and per namespace, or `*` for
+  all of them, from that collector's Profile publishers tab. It's kept in its
+  own table, `profile_publisher_grants` (migration `0010`), not with the other
+  role grants. Granting, revoking, publishing, downloading and deleting are
+  all audited.
+
+Nodes run a published profile through their Cinc Server as
+`compliance: '<namespace>/<name>'`.
+
 ## Configuration
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `CINC_SERVER_URL` | yes | Root URL of the Cinc/Chef server to auto-register on first boot, e.g. `https://chef.example.com`. No `/organizations/<org>` path. Only seeds that one server's row in the registry — add more servers afterward from the admin UI. |
-| `CINC_WEBUI_KEY` | conditional | Inline contents of that server's `webui_priv.pem` (PEM) — the shared identity every dashboard-mediated request to it signs as. Required when `CINC_WEBUI_KEY_FILE` is not set. |
-| `CINC_WEBUI_KEY_FILE` | conditional | Path to `webui_priv.pem`. Required when `CINC_WEBUI_KEY` is not set. |
+| `CINC_SERVER_URL` | no | Root URL of a Cinc/Chef server to auto-register on first boot, e.g. `https://chef.example.com`. No `/organizations/<org>` path. Set together with `CINC_WEBUI_KEY`/`CINC_WEBUI_KEY_FILE` or not at all. Only seeds that one server's row in the registry, once — leave it unset to register every server from the admin UI instead. |
+| `CINC_WEBUI_KEY` | no | Inline contents of that server's `webui_priv.pem` (PEM) — the shared identity every dashboard-mediated request to it signs as. Only with `CINC_SERVER_URL`; a server registered from the admin UI has its key entered there instead. |
+| `CINC_WEBUI_KEY_FILE` | no | Path to `webui_priv.pem`, instead of `CINC_WEBUI_KEY`. |
 | `SESSION_SECRET` | conditional | 32+ char secret used to encrypt the session cookie. Required when `SESSION_SECRET_FILE` is not set. |
 | `SESSION_SECRET_FILE` | conditional | Path to a file holding the session secret (Docker/Compose secrets, Kubernetes secret volumes). One trailing newline is stripped, so `echo secret > file` works; the rest must be 32+ chars. Required when `SESSION_SECRET` is not set; `SESSION_SECRET` wins if both are set. |
 | `CINC_CA_CERT` | no | Inline CA bundle (PEM) to trust a self-signed server |
@@ -71,7 +109,8 @@ private key is shown once at creation and is never retrievable again).
 | `CINC_DASHBOARD_DATABASE_URL` | yes | Postgres connection string for the dashboard's own admin-plane data (accounts, registered servers/collectors, role grants, audit log) — unrelated to cinc-collector's own database |
 | `CINC_DASHBOARD_ENCRYPTION_KEY` | conditional | 32+ char key that encrypts secrets at rest in that database. Required when `CINC_DASHBOARD_ENCRYPTION_KEY_FILE` is not set. Kept separate from `SESSION_SECRET` so rotating one doesn't force re-encrypting the other |
 | `CINC_DASHBOARD_ENCRYPTION_KEY_FILE` | conditional | Path to a file holding the encryption key. Required when `CINC_DASHBOARD_ENCRYPTION_KEY` is not set |
-| `AUTH_MODE` | no | How a *dashboard* account's password is checked: `local` (default, scrypt) or `ldap` (bind against a directory). Either way the submitted username must already exist as a dashboard account — LDAP only replaces the password check, it never creates one. See `LDAP_URL`/`LDAP_BASE_DN`/etc. in `.env.example` for the full set of directory-bind options |
+| `AUTH_MODE` | no | How a *dashboard* account's password is checked: `local` (default, scrypt) or `ldap` (bind against a directory). With `ldap`, a person may sign in if their own account holds a grant, or if they're a member of an LDAP group account that holds one; a group member's account is created at their first sign-in. See `LDAP_URL`/`LDAP_BASE_DN`/etc. in `.env.example` for the full set of directory-bind options |
+| `LDAP_GROUP_MEMBERSHIP` | no | How LDAP group accounts find their members: `direct` (default; the group's `member` attribute lists the person's DN) or `nested` (Active Directory only; members of groups inside the group count too) |
 
 The app validates these at boot and exits with a clear message if a required
 value is missing. For local development, copy `.env.example` to `.env.local`
@@ -81,10 +120,13 @@ and fill in your environment-specific values.
 
 ```bash
 helm install cinc-dashboard ./deploy/helm/cinc-dashboard \
-  --set cincServerUrl=https://chef.example.com \
-  --set-file webuiKey=/etc/opscode/webui_priv.pem \
   --set dashboardDatabaseUrl=postgres://user:password@postgres.example.com:5432/cinc_dashboard
 ```
+
+Cinc Servers and Collectors are registered from the admin UI after setup. To
+auto-register one server on first boot instead, also pass
+`--set cincServerUrl=https://chef.example.com --set-file webuiKey=/etc/opscode/webui_priv.pem`
+(both or neither).
 
 Apply the schema once against that database with
 `CINC_DASHBOARD_DATABASE_URL=… node scripts/migrate.mjs` (run from a checkout,
@@ -99,8 +141,8 @@ kubectl logs deploy/cinc-dashboard | grep -A2 "no accounts exist yet"
 
 Visit `/setup` with that token to create the first account, granted Platform
 Admin — there is no default login, and the token stops working the moment
-the pod restarts if it isn't used first. From there, add more servers,
-collectors, accounts, and role grants from the admin UI.
+the pod restarts if it isn't used first. From there, register servers and
+collectors, and add accounts and role grants, from the admin UI.
 
 `SESSION_SECRET` and `CINC_DASHBOARD_ENCRYPTION_KEY` are generated
 automatically and preserved across upgrades. See
@@ -115,8 +157,6 @@ cp deploy/helm/cinc-dashboard/values-local.example.yaml \
 
 helm upgrade --install cinc-dashboard deploy/helm/cinc-dashboard \
   -f deploy/helm/cinc-dashboard/values-local.yaml \
-  --set cincServerUrl=https://chef.example.com \
-  --set-file webuiKey=/etc/opscode/webui_priv.pem \
   --set dashboardDatabaseUrl=postgres://user:password@postgres.example.com:5432/cinc_dashboard
 ```
 
@@ -159,9 +199,11 @@ openssl rsa -in webui_priv.pem -pubout -out webui_pub.pem
 cinc-server-ng --storage sqlite --db /data/cinc.db --webui-key webui_pub.pem
 ```
 
-Give the dashboard `webui_priv.pem` (`CINC_WEBUI_KEY_FILE`, the Helm chart's
-`webuiKey`, or `secrets/webui_priv.pem` for Compose) and keep `webui_pub.pem`
-with the server.
+Paste `webui_priv.pem` into the server's registration in the dashboard's
+admin UI (Admin → Servers) and keep `webui_pub.pem` with the server. To have
+the dashboard auto-register that server on first boot instead, give it the
+key as `CINC_WEBUI_KEY_FILE` (the Helm chart's `webuiKey`, or
+`secrets/webui_priv.pem` for Compose) alongside `CINC_SERVER_URL`.
 
 cinc-server-ng's own users (`pivotal` and so on) have nothing to do with
 *dashboard* login: accounts are entirely the dashboard's own, created once at
@@ -235,3 +277,9 @@ pnpm build                   # production build
   `application/json`), every signed request path is built through a branded
   helper that rejects unsanitized names, and a Content-Security-Policy plus a
   standard set of security response headers apply to every route.
+
+## License
+
+Apache License 2.0; see [LICENSE](LICENSE). The dashboard began as
+[Cinc Console](https://github.com/cinc-project/cinc-console) by Tim Smith;
+[NOTICE](NOTICE) carries its original credit, and images ship both files.

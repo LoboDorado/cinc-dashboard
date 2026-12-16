@@ -13,7 +13,10 @@ type BindScript = { err?: { name?: string; code?: number; message?: string } };
 // toString()) — the real @ldapjs/messages SearchResultEntry always hands
 // back a DN instance here, never a plain string, despite what
 // @types/ldapjs claims.
-type SearchScript = { err?: Error; entries?: Array<string | { toString(): string }>; endErr?: Error };
+// An entry with attributes is { dn, attributes: [{ type, values }] }, the
+// shape @ldapjs/messages' SearchResultEntry.attributes has.
+type EntryScript = string | { toString(): string } | { dn: string; attributes: Array<{ type: string; values: string[] }> };
+type SearchScript = { err?: Error; entries?: EntryScript[]; endErr?: Error };
 
 const bindScripts: BindScript[] = [];
 const searchScripts: SearchScript[] = [];
@@ -37,8 +40,12 @@ function makeFakeClient() {
         if (script.err) return cb(script.err, res as never);
         cb(null, res);
         queueMicrotask(() => {
-          for (const dn of script.entries ?? []) {
-            res.emit("searchEntry", { objectName: dn });
+          for (const entry of script.entries ?? []) {
+            if (typeof entry === "object" && "attributes" in entry) {
+              res.emit("searchEntry", { objectName: entry.dn, attributes: entry.attributes });
+            } else {
+              res.emit("searchEntry", { objectName: entry });
+            }
           }
           if (script.endErr) res.emit("error", script.endErr);
           else res.emit("end", null);
@@ -52,9 +59,17 @@ function makeFakeClient() {
   });
 }
 
-vi.mock("ldapjs", () => ({
-  createClient: vi.fn(() => makeFakeClient()),
-}));
+// The real filter classes, so group checks build real filters; only the
+// client is fake. Named one by one: ldapjs is CommonJS, and spreading its
+// module copies none of them.
+vi.mock("ldapjs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("ldapjs")>();
+  return {
+    EqualityFilter: actual.EqualityFilter,
+    ExtensibleFilter: actual.ExtensibleFilter,
+    createClient: vi.fn(() => makeFakeClient()),
+  };
+});
 
 import { ldapBind, escapeLdapFilterValue, LdapAuthError } from "./client";
 
@@ -99,6 +114,8 @@ test("ldapBind returns the found DN on success and unbinds", async () => {
 
   await expect(ldapBind("alice", "pw")).resolves.toEqual({
     dn: "uid=alice,dc=example,dc=com",
+    displayName: null,
+    groups: [],
   });
   expect(unbindCalls).toBe(1);
   expect(bindCalls[0]).toEqual({ dn: "cn=svc,dc=example,dc=com", password: "svc-pw" });
@@ -119,7 +136,7 @@ test("coerces a DN-object-like objectName to a plain string before rebinding", a
 
   const result = await ldapBind("alice", "pw");
 
-  expect(result).toEqual({ dn: "uid=alice,dc=example,dc=com" });
+  expect(result).toEqual({ dn: "uid=alice,dc=example,dc=com", displayName: null, groups: [] });
   expect(typeof bindCalls[1].dn).toBe("string");
   expect(bindCalls[1].dn).toBe("uid=alice,dc=example,dc=com");
 });
@@ -201,4 +218,92 @@ test("unbind is always attempted, even on the service-bind failure path", async 
 test("throws a plain Error when AUTH_MODE is not ldap", async () => {
   getConfigMock.mockReturnValue({ ldap: undefined });
   await expect(ldapBind("alice", "pw")).rejects.toThrow(/AUTH_MODE=ldap/);
+});
+
+test("returns the entry's displayName, else its cn", async () => {
+  bindScripts.push({}, {});
+  searchScripts.push({
+    entries: [{ dn: "uid=alice,dc=example,dc=com", attributes: [{ type: "displayName", values: ["Alice Smith"] }] }],
+  });
+  await expect(ldapBind("alice", "pw")).resolves.toMatchObject({ displayName: "Alice Smith" });
+
+  bindScripts.push({}, {});
+  searchScripts.push({ entries: [{ dn: "uid=bob,dc=example,dc=com", attributes: [{ type: "cn", values: ["Bob"] }] }] });
+  await expect(ldapBind("bob", "pw")).resolves.toMatchObject({ displayName: "Bob" });
+  expect(searchCalls[0].options).toMatchObject({ attributes: ["displayName", "cn"] });
+});
+
+const ADMINS = "cn=Admins,ou=groups,dc=example,dc=com";
+const VIEWERS = "cn=Viewers\\, Europe,ou=groups,dc=example,dc=com";
+
+function groupSearches() {
+  return searchCalls.slice(1) as Array<{ baseDn: string; options: { scope: string; filter: { toString(): string } } }>;
+}
+
+test("checks each group, as the service account, only after the password is proven", async () => {
+  bindScripts.push({}, {}, {}); // service bind, user rebind, service rebind
+  searchScripts.push({ entries: ["uid=alice,dc=example,dc=com"] }, { entries: [ADMINS] }, { entries: [] });
+
+  const result = await ldapBind("alice", "pw", [ADMINS, VIEWERS]);
+
+  expect(result.groups).toEqual([ADMINS]);
+  expect(bindCalls.map((b) => b.dn)).toEqual([
+    "cn=svc,dc=example,dc=com",
+    "uid=alice,dc=example,dc=com",
+    "cn=svc,dc=example,dc=com",
+  ]);
+  // A base-scope search of each group entry, matching the member's DN.
+  expect(groupSearches().map((c) => c.baseDn)).toEqual([ADMINS, VIEWERS]);
+  for (const c of groupSearches()) {
+    expect(c.options.scope).toBe("base");
+    expect(c.options.filter.toString()).toBe("(member=uid=alice,dc=example,dc=com)");
+  }
+});
+
+test("nested membership uses Active Directory's in-chain rule, with the DN sent unescaped", async () => {
+  getConfigMock.mockReturnValue({ ldap: { ...baseLdapConfig, groupMembership: "nested" } });
+  const dn = "CN=Doe\\, Jane,OU=Users,DC=example,DC=com";
+  bindScripts.push({}, {}, {});
+  searchScripts.push({ entries: [dn] }, { entries: [ADMINS] });
+
+  await expect(ldapBind("jdoe", "pw", [ADMINS])).resolves.toMatchObject({ groups: [ADMINS] });
+
+  const filter = groupSearches()[0].options.filter as unknown as { toString(): string; toBer(): { buffer: Buffer } };
+  expect(filter.toString()).toMatch(/^\(member:1\.2\.840\.113556\.1\.4\.1941:=/);
+  // The DN goes on the wire exactly as the directory returned it: ldapjs's
+  // string parser would have sent an RFC 4515 escape (\5c) literally.
+  expect(filter.toBer().buffer.toString("latin1")).toContain(dn);
+});
+
+test("a group that doesn't exist, or can't be checked, is skipped; the others still count", async () => {
+  bindScripts.push({}, {}, {});
+  searchScripts.push(
+    { entries: ["uid=alice,dc=example,dc=com"] },
+    { err: Object.assign(new Error("No Such Object"), { name: "NoSuchObjectError", code: 32 }) },
+    { entries: [VIEWERS] },
+  );
+  await expect(ldapBind("alice", "pw", [ADMINS, VIEWERS])).resolves.toMatchObject({ groups: [VIEWERS] });
+});
+
+test("a bad password checks no group", async () => {
+  bindScripts.push({}, { err: { name: "InvalidCredentialsError", code: 49 } });
+  searchScripts.push({ entries: ["uid=alice,dc=example,dc=com"] });
+  await expect(ldapBind("alice", "wrong", [ADMINS])).rejects.toMatchObject({ reason: "invalid_credentials" });
+  expect(searchCalls).toHaveLength(1);
+});
+
+test("with no groups to check, there's no service rebind and no group search", async () => {
+  bindScripts.push({}, {});
+  searchScripts.push({ entries: ["uid=alice,dc=example,dc=com"] });
+  await ldapBind("alice", "pw", []);
+  expect(bindCalls).toHaveLength(2);
+  expect(searchCalls).toHaveLength(1);
+});
+
+test("without a service account, groups are checked as the user", async () => {
+  getConfigMock.mockReturnValue({ ldap: { ...baseLdapConfig, bindDn: undefined, bindPassword: undefined } });
+  bindScripts.push({}, {});
+  searchScripts.push({ entries: ["uid=alice,dc=example,dc=com"] }, { entries: [ADMINS] });
+  await expect(ldapBind("alice", "pw", [ADMINS])).resolves.toMatchObject({ groups: [ADMINS] });
+  expect(bindCalls.map((b) => b.dn)).toEqual(["", "uid=alice,dc=example,dc=com"]);
 });

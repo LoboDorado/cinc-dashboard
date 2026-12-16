@@ -46,6 +46,15 @@ test("the fleet Compliance page has no WCAG AA violations", async ({ page }) => 
   expect(await violations(page, "/compliance")).toEqual([]);
 });
 
+test("the Profiles page has no WCAG AA violations", async ({ page }) => {
+  // No collector is registered against the e2e fixture, so this is the
+  // empty state; the library itself needs a collector to render.
+  await login(page, ADMIN);
+  await page.goto("/compliance/profiles");
+  await expect(page.getByText("No Cinc Collector is available to you yet")).toBeVisible();
+  expect(await violations(page, "/compliance/profiles")).toEqual([]);
+});
+
 test("the create-form scope picker has no WCAG AA violations", async ({ page }) => {
   // e2e-admin reaches more than one org, so this is the only fixture path
   // that renders the ScopePicker's <select> -- the single-scope auto-skip

@@ -2,6 +2,74 @@
 
 All notable changes to this project are documented in this file.
 
+This project began as [Cinc Console](https://github.com/cinc-project/cinc-console)
+by Tim Smith. Releases 0.1.0 through 0.9.0 below shipped under that name.
+After the rename to cinc-dashboard, the version restarted at 0.1.x, so a
+version here matches the image tag it was built as.
+
+## Unreleased
+
+## 0.1.6 - 2026-12-16
+
+- A node's page has a Converge runs tab, between Details and Compliance: its
+  newest 50 chef-client runs from the collector, with status (success,
+  failed, or no end reported), start, duration, resources updated of total,
+  and a failed run's error. Each run opens a page with its run list, its
+  error (Chef's description, and the backtrace collapsed), and its resources,
+  filterable by status with counts and expandable to their error, guard,
+  diff, and state before and after. Long runs render 200 resources at a time.
+  Reading runs is audited as `collector_run.list` and `collector_run.get`.
+- A collector's admin pages have a Retention tab (collector 0.1.6 and later):
+  how many converge runs and compliance reports the collector keeps per node,
+  for how long, and whether it keeps each run's whole chef-client message,
+  with when the settings last changed and what the last pruning pass did.
+  Saving is Platform-Admin-only and audited as `collector_retention.update`,
+  with the new values. An older collector, or a dashboard key without
+  `retention:admin`, is explained, with the fix.
+- The collector permission `retention:admin` (collector 0.1.6) is known to the
+  key form and to the API keys tab's admin-key check.
+- The breadcrumb on a converge run or compliance report page links back to
+  the node page's tab, not to the tab's JSON route.
+
+## 0.1.5 - 2026-12-16
+
+- A compliance report shows why a scan couldn't run (chef-client's
+  `status_message`), and marks a profile InSpec couldn't load or skipped,
+  with its reason.
+
+## 0.1.4 - 2026-12-15
+
+- Renamed from Cinc Console. The version restarts at 0.1.4, matching the
+  image tags; 0.9.0 was Cinc Console's last version before the fork.
+- The footer credits "Tim Smith and cinc-dashboard contributors", and a new
+  NOTICE file keeps Cinc Console's original credit. Images now ship LICENSE
+  and NOTICE.
+- `scripts/set-version.mjs` updates both of the Compose example's dashboard
+  images (`migrate` and `cinc-dashboard`); it failed on the second.
+
+## 0.1.3 - 2026-12-15
+
+Built before the footer followed the version, so it still showed 0.9.0.
+
+- LDAP group accounts: an account made from a directory group's DN holds
+  grants, and the group's members get them. An LDAP sign-in succeeds if the
+  person's own account or one of their groups holds a grant; a group
+  member's account is created at first sign-in, and membership is checked
+  at every sign-in. `LDAP_GROUP_MEMBERSHIP=nested` uses Active Directory's
+  transitive rule. Needs migration `0011`.
+
+## 0.1.2 - 2026-12-11
+
+Also showed 0.9.0 in the footer.
+
+- The collector profile library: a collector's API keys, Namespaces and
+  Profile publishers tabs, and a Profiles page (`/compliance/profiles`) to
+  browse, download, publish (up to 64 MiB) and delete InSpec profiles.
+  Profile Publisher is a grant per collector and namespace, in its own table
+  (migration `0010`).
+- Registering a server or collector under a name already taken says so
+  instead of failing.
+
 ## 0.9.0 - 2026-11-04
 
 ### Merged pull requests

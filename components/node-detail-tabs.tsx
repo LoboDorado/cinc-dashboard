@@ -3,12 +3,14 @@
 import { useId, type ReactNode } from "react";
 import { Tabs, TabPanel, useTabParam } from "@/components/ui/tabs";
 import { NodeComplianceTab } from "@/components/compliance/node-compliance-tab";
+import { NodeRunsTab } from "@/components/runs/node-runs-tab";
 
-const TAB_IDS = ["details", "compliance"] as const;
+const TAB_IDS = ["details", "runs", "compliance"] as const;
 
 /**
- * Wraps a node's existing detail content (the unchanged ObjectEditor output)
- * and the new Compliance tab in a shared tab bar. `detailsPanel` is passed
+ * Wraps a node's existing detail content (the unchanged ObjectEditor output),
+ * its Converge runs and its Compliance in a shared tab bar. Both collector
+ * tabs fetch lazily, the first time they're opened. `detailsPanel` is passed
  * through untouched -- ObjectEditor's own header/back-link/Save/Delete
  * buttons render exactly as before, just now inside the "Details" panel.
  */
@@ -37,11 +39,21 @@ export function NodeDetailTabs({
         onChange={setActiveId}
         tabs={[
           { id: "details", label: "Details" },
+          { id: "runs", label: "Converge runs" },
           { id: "compliance", label: "Compliance" },
         ]}
       />
       <TabPanel id={id} tabId="details" activeId={activeId}>
         {detailsPanel}
+      </TabPanel>
+      <TabPanel id={id} tabId="runs" activeId={activeId}>
+        <NodeRunsTab
+          active={activeId === "runs"}
+          hasCollector={hasCollector}
+          server={server}
+          org={org}
+          nodeName={nodeName}
+        />
       </TabPanel>
       <TabPanel id={id} tabId="compliance" activeId={activeId}>
         <NodeComplianceTab

@@ -9,24 +9,34 @@ export type DashboardAccount = {
   id: string;
   username: string;
   displayName: string;
-  authSource: "local" | "ldap";
+  /** "ldap_group" is an LDAP group account, which never signs in (lib/admin/groups.ts). */
+  authSource: "local" | "ldap" | "ldap_group";
+  /** The linked directory entry: a person's, or a group's. Null for a local account. */
+  ldapDn: string | null;
 };
 
 type AccountRow = {
   id: string;
   username: string;
   display_name: string;
-  auth_source: "local" | "ldap";
+  auth_source: "local" | "ldap" | "ldap_group";
+  ldap_dn: string | null;
 };
 
 export async function getAccountById(accountId: string): Promise<DashboardAccount | null> {
   const { rows } = await getPool().query<AccountRow>(
-    "SELECT id, username, display_name, auth_source FROM dashboard_accounts WHERE id = $1",
+    "SELECT id, username, display_name, auth_source, ldap_dn FROM dashboard_accounts WHERE id = $1",
     [accountId],
   );
   const row = rows[0];
   return row
-    ? { id: row.id, username: row.username, displayName: row.display_name, authSource: row.auth_source }
+    ? {
+        id: row.id,
+        username: row.username,
+        displayName: row.display_name,
+        authSource: row.auth_source,
+        ldapDn: row.ldap_dn,
+      }
     : null;
 }
 

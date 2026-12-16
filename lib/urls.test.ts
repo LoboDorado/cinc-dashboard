@@ -1,5 +1,15 @@
 import { expect, test } from "vitest";
-import { listPath, newPath, objectPath, orgAdminPath, orgPath, serverAdminPath } from "./urls";
+import {
+  convergeRunPath,
+  listPath,
+  newPath,
+  nodeRunsPath,
+  nodeTabPath,
+  objectPath,
+  orgAdminPath,
+  orgPath,
+  serverAdminPath,
+} from "./urls";
 
 test("orgPath builds a scoped org route and encodes both segments", () => {
   expect(orgPath("s1", "acme")).toBe("/servers/s1/orgs/acme");
@@ -20,4 +30,14 @@ test("orgAdminPath and serverAdminPath build admin surfaces", () => {
   expect(orgAdminPath("s1", "acme", "roles")).toBe("/servers/s1/orgs/acme/admin/roles");
   expect(orgAdminPath("s1", "acme", "audit")).toBe("/servers/s1/orgs/acme/admin/audit");
   expect(serverAdminPath("s1", "roles")).toBe("/servers/s1/admin/roles");
+});
+
+test("nodeRunsPath and convergeRunPath nest under the node and encode the run id", () => {
+  expect(nodeRunsPath("s1", "acme", "web01")).toBe("/servers/s1/orgs/acme/nodes/web01/runs");
+  expect(convergeRunPath("s1", "acme", "web01", "run-1")).toBe("/servers/s1/orgs/acme/nodes/web01/runs/run-1");
+  expect(convergeRunPath("s1", "acme", "web01", "a/b")).toBe("/servers/s1/orgs/acme/nodes/web01/runs/a%2Fb");
+});
+
+test("nodeTabPath opens the node page on a tab", () => {
+  expect(nodeTabPath("s1", "acme", "web 01", "runs")).toBe("/servers/s1/orgs/acme/nodes/web%2001?tab=runs");
 });

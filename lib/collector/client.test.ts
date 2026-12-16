@@ -12,7 +12,7 @@ vi.mock("undici", async (importOriginal) => ({
   fetch: fetchMock,
 }));
 
-import { collectorRequest, type CollectorConnection } from "./client";
+import { collectorRequest, collectorRequestRaw, type CollectorConnection } from "./client";
 import { cincPath } from "../cinc/path";
 
 function fakeConn(overrides: Partial<CollectorConnection> = {}): CollectorConnection {
@@ -145,4 +145,180 @@ test("refuses to build a path a name has broken out of", () => {
   const badName = "web01/../_acl";
   expect(() => cincPath`/api/v0/nodes/${badName}/compliance`).toThrow(/unsafe request path/);
   expect(fetchMock).not.toHaveBeenCalled();
+});
+
+// --- request bodies, content type, acting user ---------------------------------
+
+function ok(body: unknown = {}, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+function sent() {
+  const [url, init] = fetchMock.mock.calls[0] as [
+    string,
+    { method: string; headers: Record<string, string>; body?: unknown; duplex?: string; signal?: AbortSignal },
+  ];
+  return { url, init, headers: init.headers };
+}
+
+test("sends no body and no Content-Type when none is given", async () => {
+  fetchMock.mockResolvedValueOnce(ok());
+  await collectorRequest(fakeConn(), audit1, {
+    method: "GET",
+    path: cincPath`/api/v0/keys`,
+    auditAction: "collector_key.list",
+  });
+  const { init, headers } = sent();
+  expect(init.body).toBeUndefined();
+  expect(init.duplex).toBeUndefined();
+  expect(headers["Content-Type"]).toBeUndefined();
+  expect(headers["X-Cinc-Acting-User"]).toBeUndefined();
+});
+
+test("serializes a JSON body with an application/json Content-Type", async () => {
+  fetchMock.mockResolvedValueOnce(ok({ ID: "k1" }, 201));
+  const out = await collectorRequest<{ ID: string }>(fakeConn(), audit1, {
+    method: "POST",
+    path: cincPath`/api/v0/namespaces`,
+    body: { json: { name: "security", description: "Security baselines" } },
+    auditAction: "collector_namespace.create",
+  });
+  expect(out).toEqual({ ID: "k1" });
+  const { init, headers } = sent();
+  expect(init.method).toBe("POST");
+  expect(init.body).toBe('{"name":"security","description":"Security baselines"}');
+  expect(init.duplex).toBeUndefined();
+  expect(headers["Content-Type"]).toBe("application/json");
+});
+
+test("streams a stream body with duplex: half and the given Content-Type", async () => {
+  fetchMock.mockResolvedValueOnce(ok({}, 201));
+  const stream = new ReadableStream<Uint8Array>({
+    start(c) {
+      c.enqueue(new Uint8Array([0x1f, 0x8b]));
+      c.close();
+    },
+  });
+  await collectorRequest(fakeConn(), audit1, {
+    method: "POST",
+    path: cincPath`/api/v0/profiles/security`,
+    body: { stream },
+    contentType: "application/gzip",
+    auditAction: "profile.upload",
+  });
+  const { init, headers } = sent();
+  expect(init.body).toBe(stream);
+  expect(init.duplex).toBe("half");
+  expect(headers["Content-Type"]).toBe("application/gzip");
+});
+
+test("a stream body defaults to application/octet-stream", async () => {
+  fetchMock.mockResolvedValueOnce(ok({}, 201));
+  await collectorRequest(fakeConn(), audit1, {
+    method: "POST",
+    path: cincPath`/api/v0/profiles/security`,
+    body: { stream: new ReadableStream<Uint8Array>() },
+    auditAction: "profile.upload",
+  });
+  expect(sent().headers["Content-Type"]).toBe("application/octet-stream");
+});
+
+test("sends X-Cinc-Acting-User when an acting user is given", async () => {
+  fetchMock.mockResolvedValueOnce(ok());
+  await collectorRequest(fakeConn(), audit1, {
+    method: "DELETE",
+    path: cincPath`/api/v0/keys/k1`,
+    actingUser: "alice",
+    auditAction: "collector_key.revoke",
+  });
+  expect(sent().headers["X-Cinc-Acting-User"]).toBe("alice");
+});
+
+test("percent-encodes an acting user's control and non-ASCII characters, which a header can't carry", async () => {
+  fetchMock.mockResolvedValueOnce(ok());
+  await collectorRequest(fakeConn(), audit1, {
+    method: "GET",
+    path: cincPath`/api/v0/whoami`,
+    actingUser: "José\r\nX-Evil: 1 张",
+    auditAction: "collector_key.whoami",
+  });
+  expect(sent().headers["X-Cinc-Acting-User"]).toBe("Jos%C3%A9%0D%0AX-Evil: 1 %E5%BC%A0");
+});
+
+test("leaves the header off for an empty acting user", async () => {
+  fetchMock.mockResolvedValueOnce(ok());
+  await collectorRequest(fakeConn(), audit1, {
+    method: "GET",
+    path: cincPath`/api/v0/whoami`,
+    actingUser: "",
+    auditAction: "collector_key.whoami",
+  });
+  expect(sent().headers["X-Cinc-Acting-User"]).toBeUndefined();
+});
+
+test("passes an abort signal through", async () => {
+  fetchMock.mockResolvedValueOnce(ok());
+  const signal = new AbortController().signal;
+  await collectorRequest(fakeConn(), audit1, {
+    method: "GET",
+    path: cincPath`/api/v0/namespaces`,
+    signal,
+    auditAction: "collector_namespace.list",
+  });
+  expect(sent().init.signal).toBe(signal);
+});
+
+test("appends auditDetail to the audited resource path", async () => {
+  fetchMock.mockResolvedValueOnce(ok({}, 201));
+  await collectorRequest(fakeConn(), audit1, {
+    method: "POST",
+    path: cincPath`/api/v0/keys`,
+    body: { json: { name: "ci" } },
+    auditAction: "collector_key.create",
+    auditDetail: "ci",
+  });
+  expect(audit).toHaveBeenCalledWith(
+    expect.objectContaining({ action: "collector_key.create", resourcePath: "collector:collector-1/api/v0/keys:ci" }),
+  );
+});
+
+// --- raw (streamed) responses --------------------------------------------------
+
+test("collectorRequestRaw hands back the response body as a stream, with its headers, and audits success", async () => {
+  fetchMock.mockResolvedValueOnce(
+    new Response(new Uint8Array([0x1f, 0x8b, 0x08]), {
+      status: 200,
+      headers: { "content-type": "application/x-gzip", "x-profile-version": "1.2.0" },
+    }),
+  );
+  const res = await collectorRequestRaw(fakeConn(), audit1, {
+    method: "GET",
+    path: cincPath`/api/v0/profiles/security/cis/tar`,
+    auditAction: "profile.download",
+  });
+  expect(res.status).toBe(200);
+  expect(res.headers.get("x-profile-version")).toBe("1.2.0");
+  expect(new Uint8Array(await new Response(res.body).arrayBuffer())).toEqual(new Uint8Array([0x1f, 0x8b, 0x08]));
+  expect(audit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: "profile.download",
+      resourcePath: "collector:collector-1/api/v0/profiles/security/cis/tar",
+      outcome: "success",
+      statusCode: 200,
+    }),
+  );
+});
+
+test("collectorRequestRaw throws CollectorError with the parsed body on non-2xx, and audits it", async () => {
+  fetchMock.mockResolvedValueOnce(
+    new Response(JSON.stringify({ error: ["profile not found"] }), { status: 404 }),
+  );
+  await expect(
+    collectorRequestRaw(fakeConn(), audit1, {
+      method: "GET",
+      path: cincPath`/api/v0/profiles/security/cis/9.9.9/tar`,
+      auditAction: "profile.download",
+    }),
+  ).rejects.toMatchObject({ status: 404, body: { error: ["profile not found"] } });
+  expect(audit).toHaveBeenCalledWith(expect.objectContaining({ outcome: "error", statusCode: 404 }));
 });

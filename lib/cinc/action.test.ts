@@ -4,6 +4,9 @@ import { runAction, parseJsonObject } from "./action";
 import { CincError } from "./errors";
 import { AccessDeniedError } from "../admin/access";
 import { DelegationDeniedError } from "../admin/grants";
+import { CollectorError } from "../collector/errors";
+import { ProfilePublisherGrantError } from "../admin/profile-publishers";
+import { NameTakenError } from "../db/unique";
 
 test("runAction returns ok on success", async () => {
   expect(await runAction(async () => undefined)).toEqual({ ok: true });
@@ -61,6 +64,48 @@ test("runAction reports other statuses generically", async () => {
   expect(r).toEqual({ error: "server error (500)" });
 });
 
+test.each([400, 403, 404, 409])(
+  "runAction passes a collector %i's own message through",
+  async (status) => {
+    const r = await runAction(async () => {
+      throw new CollectorError(status, { error: ["namespace security does not exist"] });
+    });
+    expect(r).toEqual({ error: "namespace security does not exist" });
+  },
+);
+
+test("runAction joins several collector messages", async () => {
+  const r = await runAction(async () => {
+    throw new CollectorError(400, { error: ["first problem", "second problem"] });
+  });
+  expect(r).toEqual({ error: "first problem; second problem" });
+});
+
+test("runAction falls back to a status word when a passed-through collector error has no message", async () => {
+  expect(await runAction(async () => Promise.reject(new CollectorError(400, "")))).toEqual({ error: "bad request" });
+  expect(await runAction(async () => Promise.reject(new CollectorError(403, null)))).toEqual({ error: "forbidden" });
+  expect(await runAction(async () => Promise.reject(new CollectorError(404, { error: [] })))).toEqual({
+    error: "not found",
+  });
+  expect(await runAction(async () => Promise.reject(new CollectorError(409, { error: "x" })))).toEqual({
+    error: "already exists",
+  });
+});
+
+test.each([401, 413, 500, 502])("runAction hides a collector %i behind a generic message", async (status) => {
+  const r = await runAction(async () => {
+    throw new CollectorError(status, { error: ["failed to store profile tarball"] });
+  });
+  expect(r).toEqual({ error: "collector error" });
+});
+
+test("runAction reports a rejected profile publisher grant with its own message", async () => {
+  const r = await runAction(async () => {
+    throw new ProfilePublisherGrantError("invalid namespace");
+  });
+  expect(r).toEqual({ error: "invalid namespace" });
+});
+
 test("runAction rethrows non-CincError so it isn't swallowed", async () => {
   await expect(
     runAction(async () => {
@@ -79,4 +124,11 @@ test("parseJsonObject rejects arrays, primitives, null, and invalid JSON", () =>
   expect(parseJsonObject("42")).toEqual({ ok: false });
   expect(parseJsonObject("null")).toEqual({ ok: false });
   expect(parseJsonObject("{not json}")).toEqual({ ok: false });
+});
+
+test("runAction reports a taken name with its own message", async () => {
+  const r = await runAction(async () => {
+    throw new NameTakenError('a collector named "a" is already registered');
+  });
+  expect(r).toEqual({ error: 'a collector named "a" is already registered' });
 });

@@ -38,6 +38,21 @@ export function complianceReportPath(
   return `${nodeCompliancePath(serverId, org, name)}/${encodeURIComponent(reportId)}`;
 }
 
+/** A node's Converge runs tab's lazy-fetch route: /servers/<s>/orgs/<o>/nodes/<name>/runs. */
+export function nodeRunsPath(serverId: string, org: string, name: string): string {
+  return `${objectPath(serverId, org, "nodes", name)}/runs`;
+}
+
+/** One converge run's page, nested under its node. */
+export function convergeRunPath(serverId: string, org: string, name: string, runId: string): string {
+  return `${nodeRunsPath(serverId, org, name)}/${encodeURIComponent(runId)}`;
+}
+
+/** The node's own page, opened on one of its tabs (`?tab=`), e.g. to go back from a run or a report. */
+export function nodeTabPath(serverId: string, org: string, name: string, tab: "details" | "runs" | "compliance"): string {
+  return `${objectPath(serverId, org, "nodes", name)}?tab=${tab}`;
+}
+
 export function orgAdminPath(serverId: string, org: string, section: "roles" | "audit"): string {
   return `${orgPath(serverId, org)}/admin/${section}`;
 }

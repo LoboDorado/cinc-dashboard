@@ -7,6 +7,13 @@ import { listPath } from "@/lib/urls";
 
 type Crumb = { label: string; href: string; link: boolean };
 
+// A node's runs/ and compliance/ segments are its tabs' lazy-fetch API
+// routes, not pages, so their crumbs go to the node page on that tab.
+const NODE_TAB_CRUMBS = new Map([
+  ["runs", "Converge runs"],
+  ["compliance", "Compliance"],
+]);
+
 /**
  * Path-derived breadcrumb for org pages, e.g. `Primary / acme / Data Bags /
  * secrets / api_key`. The leading crumb is the server's display name — plain
@@ -35,12 +42,18 @@ export function Breadcrumbs({ serverName }: { serverName: string }) {
     acc += `/${seg}`;
     const isSection = i === 0;
     const navEntry = isSection ? NAV.find((n) => n.slug === seg) : undefined;
-    const label = isSection ? (navEntry?.label ?? decodeURIComponent(seg)) : decodeURIComponent(seg);
+    const nodeTab = i === 2 && rest[0] === "nodes" ? NODE_TAB_CRUMBS.get(seg) : undefined;
+    const label =
+      nodeTab ?? (isSection ? (navEntry?.label ?? decodeURIComponent(seg)) : decodeURIComponent(seg));
     // "groups" sits under /members but has no list page of its own.
     const structural = seg === "groups" && rest[i - 1] === "members";
     // A section that's moved to an aggregated, scope-free list (lib/nav.ts)
     // no longer has a page at this per-org path — point its crumb there instead.
-    const href = navEntry?.standalone ? listPath(seg) : acc;
+    const href = nodeTab
+      ? `${acc.slice(0, -(seg.length + 1))}?tab=${seg}`
+      : navEntry?.standalone
+        ? listPath(seg)
+        : acc;
     crumbs.push({ label, href, link: !structural });
   });
 

@@ -11,10 +11,12 @@ imagePullSecrets: []
 nameOverride: ""
 fullnameOverride: ""
 
-# -- Cinc/Chef Infra Server to auto-register on first boot (its root URL,
-# without a /organizations/<org> path). Only seeds that one server's row in
-# the registry -- add more servers afterward from the admin UI.
-cincServerUrl: "" # e.g. https://chef.example.com  (REQUIRED)
+# -- Optional: a Cinc Server to auto-register on first boot (its root URL,
+# without a /organizations/<org> path), paired with webuiKey below -- set
+# both or neither. Only seeds that one server's row in the registry, once.
+# Leave both empty to register every Cinc Server (and Collector) from the
+# admin UI after setup instead.
+cincServerUrl: "" # e.g. https://chef.example.com
 # Skip TLS verification of the cinc server (dev only).
 sslNoVerify: false
 # Session cookie lifetime in seconds (default 8h).
@@ -58,6 +60,12 @@ ldap:
   # submitted username. Default suits OpenLDAP; Active Directory typically
   # uses (sAMAccountName={{username}}).
   userFilter: "(uid={{username}})"
+  # How an LDAP group account's members are found (Admin -> Accounts -> New
+  # account -> LDAP group). "direct": people listed in the group's `member`
+  # attribute, which OpenLDAP groupOfNames and Active Directory both answer.
+  # "nested": Active Directory only, through its transitive matching rule,
+  # so members of a group inside the group count too.
+  groupMembership: direct
   # Search timeout in milliseconds.
   searchTimeoutMs: 5000
   # Skip TLS verification against the directory (dev/test only).
@@ -70,11 +78,13 @@ ldap:
   # something else, e.g. a non-standard LDAPS port.
   extraNetworkPolicyPorts: []
 
-# -- Secrets. Provide the webui key here, or point existingSecret at a
-# pre-created Secret that holds CINC_WEBUI_KEY, SESSION_SECRET,
-# CINC_DASHBOARD_DATABASE_URL, CINC_DASHBOARD_ENCRYPTION_KEY, and optionally
-# CINC_CA_CERT, LDAP_BIND_PASSWORD, LDAP_CA_CERT.
-webuiKey: "" # contents of webui_priv.pem (REQUIRED unless existingSecret set)
+# -- Secrets. Provide them here, or point existingSecret at a pre-created
+# Secret that holds SESSION_SECRET, CINC_DASHBOARD_DATABASE_URL,
+# CINC_DASHBOARD_ENCRYPTION_KEY, and optionally CINC_WEBUI_KEY, CINC_CA_CERT,
+# LDAP_BIND_PASSWORD, LDAP_CA_CERT.
+# Contents of cincServerUrl's webui_priv.pem -- only with cincServerUrl
+# above. A server registered from the admin UI has its key entered there.
+webuiKey: ""
 # A PEM CA bundle to trust for a self-signed cinc server (optional).
 caCert: ""
 # 32+ char secret used to encrypt the session cookie. Generated if empty.
@@ -84,6 +94,15 @@ sessionSecret: ""
 # cinc-collector's own database. Commonly carries embedded credentials, so
 # it lives in the Secret, not the ConfigMap.
 dashboardDatabaseUrl: "" # e.g. postgres://user:pass@host:5432/cinc_dashboard (REQUIRED unless existingSecret set)
+# That database's port, allowed out through templates/egress.yaml's
+# NetworkPolicy. Keep it in step with the port in dashboardDatabaseUrl.
+databasePort: 5432
+# More TCP ports templates/egress.yaml allows out. NetworkPolicy matches the
+# destination pod's port, not a Service's, so a server or collector reached
+# through an in-cluster Service (e.g. http://cinc-server-ng on port 80)
+# needs its container port here: 8889 for cinc-server-ng, 8891 for
+# cinc-collector.
+extraEgressPorts: []
 # 32+ char key used to encrypt secrets at rest (registered servers' webui
 # keys, registered collectors' bearer tokens) in the dashboard's own
 # database. Generated if empty, like sessionSecret. Deliberately separate

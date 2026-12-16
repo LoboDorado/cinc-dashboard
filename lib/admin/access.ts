@@ -51,14 +51,28 @@ type GrantRow = {
   object_types: string[] | null;
 };
 
-/** Exported for lib/admin/grants.ts, which needs a granter's own grants to compute `grantableRoles`. */
+/**
+ * The accounts whose grants `$1` holds: itself, and the LDAP groups it was
+ * a member of at its last sign-in (migration 0011, lib/dashboard/auth.ts).
+ * Every query deciding what an account may do reads grants through this.
+ */
+export const GRANT_HOLDERS = `(
+  SELECT $1::uuid
+  UNION
+  SELECT m.group_account_id FROM dashboard_group_memberships m WHERE m.account_id = $1
+)`;
+
+/**
+ * An account's grants, its groups' included. Exported for lib/admin/grants.ts,
+ * which needs a granter's grants to compute `grantableRoles`.
+ */
 export async function loadGrants(accountId: string): Promise<RoleGrant[]> {
   const { rows } = await getPool().query<GrantRow>(
     `SELECT g.role, g.server_id, g.org,
             array_remove(array_agg(ot.object_type), NULL) AS object_types
      FROM role_grants g
      LEFT JOIN role_grant_object_types ot ON ot.role_grant_id = g.id
-     WHERE g.dashboard_account_id = $1
+     WHERE g.dashboard_account_id IN ${GRANT_HOLDERS}
      GROUP BY g.id`,
     [accountId],
   );
@@ -344,7 +358,7 @@ export async function listReachableServers(
     `SELECT DISTINCT s.id, s.name FROM registered_servers s
      WHERE EXISTS (
        SELECT 1 FROM role_grants g
-       WHERE g.dashboard_account_id = $1
+       WHERE g.dashboard_account_id IN ${GRANT_HOLDERS}
          AND (g.role IN ('platform_admin', 'platform_read_only') OR g.server_id = s.id)
      )
      ORDER BY s.name`,

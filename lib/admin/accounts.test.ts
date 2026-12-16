@@ -9,7 +9,10 @@ import {
   getAccountByUsername,
   createLocalDashboardAccount,
   createLdapDashboardAccount,
+  createLdapGroupDashboardAccount,
+  firstRdnValue,
   AccountConflictError,
+  InvalidDnError,
 } from "./accounts";
 
 beforeEach(() => query.mockReset());
@@ -77,4 +80,44 @@ test("an unrelated database error is not swallowed as a conflict", async () => {
   await expect(createLocalDashboardAccount("alice", "s3cret-password", "Alice")).rejects.toThrow(
     "connection reset",
   );
+});
+
+test("firstRdnValue reads a DN's first value, unescaped", () => {
+  expect(firstRdnValue("CN=Chef_Admins,OU=Groups,DC=example,DC=com")).toBe("Chef_Admins");
+  expect(firstRdnValue("cn=Doe\\, Jane,ou=People,dc=example,dc=com")).toBe("Doe, Jane");
+  expect(firstRdnValue("CN=A\\2CB,DC=x")).toBe("A,B");
+  expect(firstRdnValue("CN=Multi+UID=x,DC=y")).toBe("Multi");
+  expect(firstRdnValue("not a dn")).toBeNull();
+  expect(firstRdnValue("=nothing")).toBeNull();
+});
+
+test("createLdapGroupDashboardAccount names a group after its CN by default, with no password", async () => {
+  query.mockResolvedValueOnce({ rows: [{ id: "g1" }] });
+  await expect(
+    createLdapGroupDashboardAccount(" CN=Dashboard_Users,OU=Groups,DC=example,DC=com ", "", ""),
+  ).resolves.toBe("g1");
+  expect(query.mock.calls[0][1]).toEqual([
+    "Dashboard_Users",
+    "Dashboard_Users",
+    "ldap_group",
+    null,
+    "CN=Dashboard_Users,OU=Groups,DC=example,DC=com",
+  ]);
+});
+
+test("createLdapGroupDashboardAccount keeps a given name and display name", async () => {
+  query.mockResolvedValueOnce({ rows: [{ id: "g1" }] });
+  await createLdapGroupDashboardAccount("CN=G,DC=x", "admins", "Platform admins");
+  expect((query.mock.calls[0][1] as unknown[]).slice(0, 3)).toEqual(["admins", "Platform admins", "ldap_group"]);
+});
+
+test("createLdapGroupDashboardAccount refuses a DN with no name in it", async () => {
+  await expect(createLdapGroupDashboardAccount("Dashboard_Users", "", "")).rejects.toThrow(InvalidDnError);
+  await expect(createLdapGroupDashboardAccount("   ", "named", "")).rejects.toThrow(InvalidDnError);
+  expect(query).not.toHaveBeenCalled();
+});
+
+test("a group whose name or DN is taken is a conflict", async () => {
+  query.mockRejectedValueOnce(Object.assign(new Error("duplicate key"), { code: "23505" }));
+  await expect(createLdapGroupDashboardAccount("CN=G,DC=x", "", "")).rejects.toThrow(AccountConflictError);
 });

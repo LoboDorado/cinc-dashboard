@@ -64,6 +64,8 @@ COPY --from=build /app/public ./public
 COPY --from=build /app/scripts/migrate.mjs ./scripts/migrate.mjs
 COPY --from=build /app/scripts/break-glass.mjs ./scripts/break-glass.mjs
 COPY --from=build /app/lib/db/migrations ./lib/db/migrations
+# The Apache License asks that copies carry the License and the NOTICE file.
+COPY --from=build /app/LICENSE /app/NOTICE ./
 USER app
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \

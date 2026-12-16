@@ -6,7 +6,7 @@ describe("SiteFooter", () => {
   it("shows the copyright and license on every page", () => {
     render(<SiteFooter />);
     expect(screen.getByRole("contentinfo")).toHaveTextContent(
-      "© 2026 Tim Smith & Cinc Project",
+      "© 2026 Tim Smith and cinc-dashboard contributors.",
     );
     expect(
       screen.getByRole("link", { name: "Apache License 2.0" }),

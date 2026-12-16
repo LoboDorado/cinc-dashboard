@@ -8,7 +8,9 @@ const LINK = "text-link underline underline-offset-2 hover:text-text";
 
 /**
  * Copyright/license footer shared by every page: copyright and license on the
- * left, the cinc.sh link on the right (stacked and centered on phones).
+ * left, the cinc.sh link on the right (stacked and centered on phones). The
+ * dashboard began as Tim Smith's Cinc Console; NOTICE keeps that project's
+ * original credit.
  * `version` is passed only on signed-in pages — the login page doesn't
  * advertise the build to anonymous visitors.
  */
@@ -16,7 +18,7 @@ export function SiteFooter({ version }: { version?: string }) {
   return (
     <footer className="flex flex-col items-center gap-2 border-t border-border px-6 py-4 text-center text-xs text-muted sm:flex-row sm:justify-between sm:text-left">
       <p>
-        © 2026 Tim Smith &amp; Cinc Project. Licensed under the{" "}
+        © 2026 Tim Smith and cinc-dashboard contributors. Licensed under the{" "}
         <a href={LICENSE_URL} className={LINK}>
           Apache License 2.0
         </a>

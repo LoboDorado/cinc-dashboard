@@ -55,3 +55,27 @@ test("has no axe violations", async () => {
   const { container } = render(<Breadcrumbs serverName="Primary" />);
   expect(await axe(container)).toHaveNoViolations();
 });
+
+test("a node's runs and compliance crumbs go to the node page on that tab, not their API routes", () => {
+  setPath("/servers/s1/orgs/acme/nodes/web01/runs/run-1");
+  const { unmount } = render(<Breadcrumbs serverName="Primary" />);
+  expect(screen.getByRole("link", { name: "Converge runs" })).toHaveAttribute(
+    "href",
+    "/servers/s1/orgs/acme/nodes/web01?tab=runs",
+  );
+  expect(screen.getByText("run-1")).toHaveAttribute("aria-current", "page");
+  unmount();
+
+  setPath("/servers/s1/orgs/acme/nodes/web01/compliance/report-1");
+  render(<Breadcrumbs serverName="Primary" />);
+  expect(screen.getByRole("link", { name: "Compliance" })).toHaveAttribute(
+    "href",
+    "/servers/s1/orgs/acme/nodes/web01?tab=compliance",
+  );
+});
+
+test("a node named runs is still just a node", () => {
+  setPath("/servers/s1/orgs/acme/nodes/runs");
+  render(<Breadcrumbs serverName="Primary" />);
+  expect(screen.getByText("runs")).toHaveAttribute("aria-current", "page");
+});

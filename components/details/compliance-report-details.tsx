@@ -60,15 +60,35 @@ function ControlRow({ control }: { control: ComplianceControl }) {
   );
 }
 
+const MESSAGE = "whitespace-pre-wrap break-words font-mono text-xs";
+
+/**
+ * A profile's own status is "loaded", or "failed" (InSpec couldn't load it,
+ * reason in statusMessage) or "skipped" (e.g. an unsupported platform, reason
+ * in skipMessage). Only the last two are worth a badge.
+ */
 function ProfileSection({ profile }: { profile: ComplianceProfile }) {
+  const failed = profile.status === "failed";
+  const notRun = failed || profile.status === "skipped";
   return (
     <DetailSection
       title={profile.title || profile.name}
-      action={profile.version && <span className="text-xs text-muted">v{profile.version}</span>}
+      action={
+        (profile.version || notRun) && (
+          <span className="flex items-center gap-2 text-xs text-muted">
+            {notRun && <StatusBadge status={profile.status!} />}
+            {profile.version && <span>v{profile.version}</span>}
+          </span>
+        )
+      }
     >
       {profile.summary && <p className="mb-2 text-sm text-muted">{profile.summary}</p>}
+      {profile.statusMessage && (
+        <p className={cn("mb-2", MESSAGE, failed ? "text-danger" : "text-muted")}>{profile.statusMessage}</p>
+      )}
+      {profile.skipMessage && <p className={cn("mb-2", MESSAGE, "text-muted")}>{profile.skipMessage}</p>}
       {profile.controls.length === 0 ? (
-        <EmptyState>No controls in this profile.</EmptyState>
+        <EmptyState>{failed ? "InSpec couldn't load this profile." : "No controls in this profile."}</EmptyState>
       ) : (
         <ul className={cn("divide-y divide-border")}>
           {profile.controls.map((c) => (
@@ -99,11 +119,17 @@ export function ComplianceReportDetails({ report }: { report: ComplianceReportDe
             {report.endTime ? new Date(report.endTime).toLocaleString() : "—"}
           </Field>
         </FieldGrid>
+        {report.statusMessage && (
+          <div className="mt-3 space-y-1">
+            <p className="text-xs text-muted">The scan couldn&apos;t run:</p>
+            <p className={cn(MESSAGE, "text-danger")}>{report.statusMessage}</p>
+          </div>
+        )}
       </DetailSection>
 
       {report.profiles.length === 0 ? (
         <DetailSection title="Profiles">
-          <EmptyState>No profile data in this report.</EmptyState>
+          <EmptyState>{report.statusMessage ? "No profiles ran." : "No profile data in this report."}</EmptyState>
         </DetailSection>
       ) : (
         report.profiles.map((p) => <ProfileSection key={p.name} profile={p} />)

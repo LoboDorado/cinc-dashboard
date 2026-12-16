@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { NAV } from "@/lib/nav";
+import { activeNavHref, NAV } from "@/lib/nav";
 import { listPath } from "@/lib/urls";
 
 /** Shared styling for a nav link; `active` gets the current-page treatment. */
@@ -37,6 +37,12 @@ export function PrimaryNavLinks({
   const pathname = usePathname();
   const base = server && org ? `/servers/${server}/orgs/${org}` : null;
   const rolesHref = base ? `${base}/admin/roles` : null;
+  const items = NAV.filter((item) => item.standalone || base !== null).map((item) => ({
+    item,
+    href: item.standalone ? listPath(item.slug) : `${base}/${item.slug}`,
+  }));
+  // One current section, even where one nests under another (Profiles under Compliance).
+  const activeHref = activeNavHref(pathname, items.map((i) => i.href));
   return (
     <ul className="space-y-1">
       {/* Dashboard is the org root, not an object section, so it lives outside
@@ -53,9 +59,8 @@ export function PrimaryNavLinks({
           </Link>
         </li>
       )}
-      {NAV.filter((item) => item.standalone || base !== null).map((item) => {
-        const href = item.standalone ? listPath(item.slug) : `${base}/${item.slug}`;
-        const active = pathname.startsWith(href);
+      {items.map(({ item, href }) => {
+        const active = href === activeHref;
         return (
           <li key={item.slug}>
             <Link

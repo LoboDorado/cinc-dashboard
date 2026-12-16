@@ -4,6 +4,7 @@
 import "server-only";
 import { getPool } from "../db/client";
 import { encrypt } from "../db/secretbox";
+import { rethrowNameTaken } from "../db/unique";
 
 export type RegisteredServerSummary = {
   id: string;
@@ -67,22 +68,33 @@ export async function getRegisteredServer(id: string): Promise<RegisteredServerS
   return rows[0] ? toSummary(rows[0]) : null;
 }
 
+/** registered_servers.name's UNIQUE constraint (migration 0002). */
+const SERVER_NAME_KEY = "registered_servers_name_key";
+
+function serverNameTaken(name: string): string {
+  return `a server named "${name}" is already registered`;
+}
+
 export async function createRegisteredServer(input: RegisteredServerInput): Promise<string> {
-  const { rows } = await getPool().query<{ id: string }>(
-    `INSERT INTO registered_servers
-       (name, base_url, ca_cert, webui_key_encrypted, impersonation_username, tls_no_verify)
-     VALUES ($1, $2, $3, $4, $5, $6)
-     RETURNING id`,
-    [
-      input.name,
-      input.baseUrl,
-      input.caCert ?? null,
-      encrypt(input.webuiKey),
-      input.impersonationUsername,
-      input.tlsNoVerify,
-    ],
-  );
-  return rows[0].id;
+  try {
+    const { rows } = await getPool().query<{ id: string }>(
+      `INSERT INTO registered_servers
+         (name, base_url, ca_cert, webui_key_encrypted, impersonation_username, tls_no_verify)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING id`,
+      [
+        input.name,
+        input.baseUrl,
+        input.caCert ?? null,
+        encrypt(input.webuiKey),
+        input.impersonationUsername,
+        input.tlsNoVerify,
+      ],
+    );
+    return rows[0].id;
+  } catch (e) {
+    rethrowNameTaken(e, SERVER_NAME_KEY, serverNameTaken(input.name));
+  }
 }
 
 /**
@@ -107,10 +119,14 @@ export async function updateRegisteredServer(
   }
 
   params.push(id);
-  await getPool().query(
-    `UPDATE registered_servers SET ${sets.join(", ")}, updated_at = now() WHERE id = $${params.length}`,
-    params,
-  );
+  try {
+    await getPool().query(
+      `UPDATE registered_servers SET ${sets.join(", ")}, updated_at = now() WHERE id = $${params.length}`,
+      params,
+    );
+  } catch (e) {
+    rethrowNameTaken(e, SERVER_NAME_KEY, serverNameTaken(input.name));
+  }
 }
 
 /** Cascades to role_grants, registered_collector_servers, and audit_log's server_id (ON DELETE SET NULL/CASCADE per migration). */

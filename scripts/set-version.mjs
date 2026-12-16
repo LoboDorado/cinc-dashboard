@@ -40,14 +40,16 @@ export const TARGETS = [
     file: "deploy/compose/compose.yaml",
     // The default image of the Compose example, so a checkout of a release tag
     // runs that release. CINC_DASHBOARD_IMAGE still overrides it, and anchoring
-    // on the full line keeps other services' images (caddy) out of reach.
+    // on the full line keeps other services' images (caddy) out of reach. Two
+    // services run the dashboard image (migrate and cinc-dashboard), so every
+    // such line moves.
     read: (text) =>
       [...text.matchAll(/^ {4}image: \$\{CINC_DASHBOARD_IMAGE:-ghcr\.io\/cinc-project\/cinc-dashboard:([^}\n]*)\}$/gm)].map(
         (m) => m[1],
       ),
     set: (text, version) =>
       text.replace(
-        /^( {4}image: \$\{CINC_DASHBOARD_IMAGE:-ghcr\.io\/cinc-project\/cinc-dashboard:)[^}\n]*\}$/m,
+        /^( {4}image: \$\{CINC_DASHBOARD_IMAGE:-ghcr\.io\/cinc-project\/cinc-dashboard:)[^}\n]*\}$/gm,
         `$1${version}}`,
       ),
   },

@@ -52,6 +52,7 @@ const pages = [
   "/policies",
   "/members",
   "/compliance",
+  "/compliance/profiles",
   orgPath(),
   orgPath("nodes", "seed-web01"),
   orgPath("roles", "base"),

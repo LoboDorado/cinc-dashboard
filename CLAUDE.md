@@ -73,6 +73,24 @@ app/                        UI (RSC + client components) + route handlers + serv
   servers/[server]/orgs/[org]/<kind>/
                               list / [name] detail / new — one dir per object type,
                               unchanged in shape from before the multi-server move
+  admin/collectors/[collectorId]/
+                              one registered collector's tabs: Settings, keys/ (its
+                              API keys; a new key is shown once), namespaces/,
+                              publishers/ (Profile Publisher grants), retention/
+                              (the org's retention settings; collector 0.1.6+)
+  servers/[server]/orgs/[org]/nodes/[name]/{runs,compliance}/
+                              route.ts: the node page's Converge runs / Compliance
+                              tabs' lazy-fetch JSON; [runId]/ and [reportId]/ are
+                              pages (runs/ and compliance/ themselves aren't)
+  (browse)/compliance/profiles/
+                              the profile library: browse, download, publish, delete.
+                              Outside /admin so Profile Publishers reach it;
+                              visibility.ts decides which collectors each account sees
+  api/collectors/[collectorId]/profiles/
+                              profile upload (raw .tar.gz body streamed to the
+                              collector, 64 MiB cap, isCrossSite + publisher check)
+                              and tarball downloads -- route handlers, not Server
+                              Actions, to dodge the 1 MB action limit and proxy buffer
 lib/cinc/                   server-only Cinc Server client (NEVER import into a client component)
   signing.ts                 v1.3 SHA-256 signing — faithful port of cinc-api; conformance-tested
   client.ts                  signed transport; takes an AuthorizedActionContext (not a
@@ -83,10 +101,14 @@ lib/cinc/                   server-only Cinc Server client (NEVER import into a 
   orgs.ts databags.ts members.ts readonly.ts acl.ts clients.ts cookbooks.ts policies.ts search.ts
     (all take an AuthorizedActionContext as their first argument; see lib/admin/access.ts)
 lib/ldap/client.ts          server-only LDAP client: search-then-bind (AUTH_MODE=ldap),
-                             now proving a *dashboard account's* linked DN, not a Cinc user
+                             now proving a *dashboard account's* linked DN, not a Cinc user;
+                             then which LDAP group accounts' groups the person is in
+lib/ldap/dn.ts               one spelling per DN (canonicalDn/sameDn): stored DNs and
+                             DN comparisons go through it
 lib/dashboard/               dashboard-account identity (decoupled from any Cinc Server)
   password.ts                 scrypt hash/verify for local accounts
-  auth.ts                     authenticate(): local hash check, or ldapBind() + DN match
+  auth.ts                     authenticate(): local hash check, or ldapBind() + DN match;
+                               creates a group member's account, records their groups
   accounts.ts                 lookups + self-service profile/password updates
   setup.ts                    completeSetup() consumes the setup token, creates account #1
 lib/admin/                  the authorization chokepoint -- every Cinc Server call must
@@ -98,6 +120,26 @@ lib/admin/                  the authorization chokepoint -- every Cinc Server ca
                                target server row, decrypt its webui key, and brand the
                                result as AuthorizedActionContext (mirrors lib/cinc/path.ts's
                                CincPath brand -- can't be fabricated outside this file)
+  groups.ts                   LDAP group accounts: members, an account's groups, delete
+                               (Platform Admin only, audited)
+  profile-publishers.ts       Profile Publisher grants (own table, migration 0010):
+                               grant/revoke (Platform Admin only, audited),
+                               canPublish, requireProfilePublisher (audit-then-throw)
+lib/collector/              server-only Cinc Collector client: a bearer token, no
+                             signing; every call audited, like lib/cinc/client.ts
+  client.ts                   collectorRequest(): JSON or streamed body, sends
+                               X-Cinc-Acting-User
+  library.ts                  profile library + key admin API (whoami, keys,
+                               namespaces, profiles, upload/download, retention)
+  permissions.ts              the collector's permissions, presets and namespace
+                               rule; pure and client-safe (no "server-only")
+  retention.ts                retention settings' types, bounds and wording;
+                               client-safe
+  runs.ts run-format.ts       per-node converge runs and one run by id (same
+                               access check and org/node check as compliance.ts);
+                               run-format.ts is the client-safe labels/counts
+  compliance*.ts node-fields.ts
+                              per-node and fleet Compliance, Nodes attribute filters
 lib/db/                      dashboard's own Postgres (accounts, registered
                              servers/collectors, role grants, audit log) -- NOT
                              cinc-collector's SereneDB
@@ -138,6 +180,18 @@ of it, and the Collector integration that originally motivated this work:
 per-node Compliance history (`lib/collector/compliance.ts`), a fleet-wide
 Compliance search/export page (`lib/collector/compliance-search.ts`,
 `/compliance`), and Nodes attribute filtering (`lib/collector/node-fields.ts`).
+Then the collector's profile library: per-collector API keys, Namespaces and
+Profile publishers tabs (`app/admin/collectors/[collectorId]/`), and a
+Profiles page to browse, publish, download and delete InSpec profiles
+(`/compliance/profiles`, with upload/download route handlers under
+`app/api/collectors/`). Profile Publisher is a per-collector, per-namespace
+grant (`*` for all) in its own table, `profile_publisher_grants` (migration
+`0010`), not `role_grants`: that table encodes scope by which of
+`server_id`/`org` are null, so a collector-scoped row would read as
+platform-wide to `revokeRoleGrant`, `listRoleGrants` and the account page.
+Platform Admins can always publish. The dashboard talks to each collector with
+its one registered key, which needs the collector's `admin` preset, so these
+grants, not the collector, decide who may publish through the dashboard.
 
 ## Conventions
 
@@ -221,18 +275,25 @@ feature is not done until it works with a keyboard and a screen reader. Concrete
 
 ## Configuration
 
-Required env (validated at boot, fail-fast): `CINC_SERVER_URL`,
-`CINC_WEBUI_KEY` (PEM), `SESSION_SECRET` (32+ chars), `CINC_DASHBOARD_DATABASE_URL`
-(Postgres connection string for the dashboard's own admin-plane data),
-`CINC_DASHBOARD_ENCRYPTION_KEY` (32+ chars; encrypts secrets at rest in that
-database — kept separate from `SESSION_SECRET` so rotating one doesn't force
-re-encrypting the other). `CINC_WEBUI_KEY`, `SESSION_SECRET`, and
-`CINC_DASHBOARD_ENCRYPTION_KEY` each also take a `_FILE` variant
-(`CINC_WEBUI_KEY_FILE`, `SESSION_SECRET_FILE`, `CINC_DASHBOARD_ENCRYPTION_KEY_FILE`);
-the inline value wins if both are set, and `SESSION_SECRET_FILE`/
-`CINC_DASHBOARD_ENCRYPTION_KEY_FILE` have one trailing newline stripped
-(`echo secret > file`). Optional: `CINC_CA_CERT`, `CINC_SSL_NO_VERIFY`,
-`SESSION_TTL_SECONDS`, `SESSION_COOKIE_SECURE`. See `.env.example`.
+Required env (validated at boot, fail-fast): `SESSION_SECRET` (32+ chars),
+`CINC_DASHBOARD_DATABASE_URL` (Postgres connection string for the dashboard's
+own admin-plane data), `CINC_DASHBOARD_ENCRYPTION_KEY` (32+ chars; encrypts
+secrets at rest in that database — kept separate from `SESSION_SECRET` so
+rotating one doesn't force re-encrypting the other). `CINC_WEBUI_KEY`,
+`SESSION_SECRET`, and `CINC_DASHBOARD_ENCRYPTION_KEY` each also take a `_FILE`
+variant (`CINC_WEBUI_KEY_FILE`, `SESSION_SECRET_FILE`,
+`CINC_DASHBOARD_ENCRYPTION_KEY_FILE`); the inline value wins if both are set,
+and `SESSION_SECRET_FILE`/`CINC_DASHBOARD_ENCRYPTION_KEY_FILE` have one
+trailing newline stripped (`echo secret > file`).
+
+`CINC_SERVER_URL` + `CINC_WEBUI_KEY` are an optional *pair* (one without the
+other fails validation): they only seed one `default` registered server on
+first boot (`lib/db/bootstrap.ts`). Nothing else reads them — every request
+signs with the target registered server's own stored key — so a deployment
+can leave both unset and register every server from the admin UI.
+`CINC_CA_CERT`, `CINC_SSL_NO_VERIFY`, and `CINC_AUTH_ACTOR` likewise only feed
+that seed. Other optional: `SESSION_TTL_SECONDS`, `SESSION_COOKIE_SECURE`. See
+`.env.example`.
 
 ## Security invariants
 
@@ -281,12 +342,30 @@ Optional LDAP bind auth, opt-in via `AUTH_MODE=ldap` (default `local`):
 `LDAP_URL`, `LDAP_BASE_DN`, `LDAP_BIND_DN`/`LDAP_BIND_PASSWORD[_FILE]`
 (anonymous search bind if both are unset), `LDAP_USER_FILTER` (default
 `(uid={{username}})`), `LDAP_SEARCH_TIMEOUT_MS`, `LDAP_TLS_NO_VERIFY`,
-`LDAP_CA_CERT[_FILE]`. LDAP only replaces the password check for a *dashboard*
-account — it never provisions one. The submitted username must already exist
-as a dashboard account with `auth_source = 'ldap'` and a matching `ldap_dn`;
-a bind that succeeds against a DN that doesn't match the linked account fails
-the login with a distinct `auth.ldap_dn_mismatch` log line, not "bad
-password" (`lib/dashboard/auth.ts`).
+`LDAP_CA_CERT[_FILE]`, `LDAP_GROUP_MEMBERSHIP` (`direct`, the default, or
+`nested` for Active Directory's transitive rule).
+
+LDAP group accounts (`auth_source = 'ldap_group'`, migration `0011`) hold
+grants like any account but never sign in: `authenticate()` only ever
+returns a `local` or `ldap` row. An LDAP sign-in succeeds if the person's own
+account holds a grant (role or Profile Publisher), or if the directory says
+they're in a group account that holds one. A group member with no account
+gets one at first sign-in. Each LDAP sign-in rewrites
+`dashboard_group_memberships` for that account, and every grant query reads
+the account's grants together with those groups' (`GRANT_HOLDERS` in
+`lib/admin/access.ts`), so:
+
+- A group's grant changes, or its deletion, take effect for its members at
+  once; a membership change in the directory, only at their next sign-in.
+- **Any new query that decides what an account may do must read grants
+  through `GRANT_HOLDERS`**, or group members silently lack access there.
+  Listings of an account's *own* grants (its admin page) don't.
+- A bind that succeeds against a DN other than the linked account's fails
+  with `auth.ldap_dn_mismatch`. DNs are compared and stored in one spelling
+  (`lib/ldap/dn.ts`): ldapjs writes `\2c` where an AD tool shows `\,`.
+- Membership is checked with a filter *object* (`lib/ldap/client.ts`'s
+  `isMember`), never a parsed string: ldapjs 3's string parser sends RFC
+  4515 escapes literally, which would mangle a DN with an escaped comma.
 
 ## Local testing against cinc-server-ng
 
@@ -333,6 +412,7 @@ both, and seeds the dashboard accounts the suite logs in as directly via
 `e2e/fixtures/seed-accounts.mjs` — there's no standing bootstrap admin to log
 in with otherwise).
 
-Design spec and implementation plan live in `docs/superpowers/`. The plan for
-this multi-server/RBAC foundation itself isn't there yet — ask for it if you
-need the full context beyond what's summarized here.
+`docs/superpowers/specs/` holds the release version-bump design. The original
+Cinc Console design spec and implementation plan were removed on 2026-12-15
+(they're in git history); this file and the README describe the dashboard as
+it is.

@@ -15,6 +15,7 @@ import {
   getRegisteredServer,
   listRegisteredServers,
 } from "./servers";
+import { NameTakenError } from "../db/unique";
 
 beforeEach(() => query.mockReset());
 
@@ -106,4 +107,33 @@ test("deleteRegisteredServer deletes by id", async () => {
   query.mockResolvedValueOnce({ rows: [] });
   await deleteRegisteredServer("s1");
   expect(query).toHaveBeenCalledWith("DELETE FROM registered_servers WHERE id = $1", ["s1"]);
+});
+
+function nameTaken(constraint: string): Error {
+  return Object.assign(new Error("duplicate key value violates unique constraint"), { code: "23505", constraint });
+}
+
+test("createRegisteredServer reports a taken name instead of crashing", async () => {
+  query.mockRejectedValueOnce(nameTaken("registered_servers_name_key"));
+  await expect(
+    createRegisteredServer({
+      name: "prod",
+      baseUrl: "https://cinc.example.com",
+      webuiKey: "k",
+      impersonationUsername: "pivotal",
+      tlsNoVerify: false,
+    }),
+  ).rejects.toThrow(new NameTakenError('a server named "prod" is already registered'));
+});
+
+test("updateRegisteredServer reports a rename to a taken name instead of crashing", async () => {
+  query.mockRejectedValueOnce(nameTaken("registered_servers_name_key"));
+  await expect(
+    updateRegisteredServer("s1", {
+      name: "prod",
+      baseUrl: "https://cinc.example.com",
+      impersonationUsername: "pivotal",
+      tlsNoVerify: false,
+    }),
+  ).rejects.toThrow(new NameTakenError('a server named "prod" is already registered'));
 });

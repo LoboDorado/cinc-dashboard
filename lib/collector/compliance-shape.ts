@@ -56,6 +56,11 @@ export type ComplianceProfile = {
 
 export type ComplianceReportDetail = ComplianceReportSummary & {
   profiles: ComplianceProfile[];
+  /** Why the scan couldn't run, or null. When InSpec can't fetch or load the
+   *  profiles, chef-client sends a failed report with a top-level
+   *  status_message and no profiles; the collector keeps it only in the raw
+   *  report. */
+  statusMessage: string | null;
   rawReport: unknown;
 };
 
@@ -172,10 +177,18 @@ export function toProfile(p: RawProfile): ComplianceProfile {
   };
 }
 
+/** The raw report's top-level status_message, trimmed; null if absent or blank. */
+export function reportStatusMessage(raw: unknown): string | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const message = (raw as { status_message?: unknown }).status_message;
+  return typeof message === "string" && message.trim() !== "" ? message.trim() : null;
+}
+
 export function toDetail(r: RawComplianceReport): ComplianceReportDetail {
   return {
     ...toSummary(r),
     profiles: (r.Profiles ?? []).map(toProfile),
+    statusMessage: reportStatusMessage(r.RawReport),
     rawReport: r.RawReport,
   };
 }

@@ -1,6 +1,5 @@
-// One-time startup bootstrap, run from instrumentation.ts: migrates an
-// existing single-server env config into the server registry, and issues the
-// first-run setup token. Guarded by a Postgres advisory lock so multiple
+// One-time startup bootstrap, run from instrumentation.ts: optionally seeds
+// the server registry from env config, and issues the first-run setup token. Guarded by a Postgres advisory lock so multiple
 // replicas booting at once don't race each other or double-print a token.
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
@@ -40,24 +39,20 @@ export async function runStartupBootstrap(): Promise<void> {
 }
 
 /**
- * Migrates today's single-server env config (CINC_SERVER_URL/CINC_WEBUI_KEY)
- * into the server registry, once, if no server has been registered yet.
- *
- * CINC_SERVER_URL/CINC_WEBUI_KEY are still required config today (lib/cinc/*
- * hasn't yet been refactored to take a per-server AuthorizedActionContext
- * instead of reading them globally -- that lands with the authorization
- * chokepoint work) -- once that refactor ships, these become truly optional,
- * and a fresh install can skip them entirely and register servers only
- * through the admin UI.
+ * Seeds the server registry from the optional CINC_SERVER_URL/CINC_WEBUI_KEY
+ * pair, once, if no server has been registered yet. With neither set this
+ * does nothing: servers are registered from the admin UI instead.
  */
 export async function ensureDefaultServerRegistered(): Promise<void> {
+  const { serverUrl, webuiKey, caCert, sslNoVerify, authActor } = getConfig();
+  if (!serverUrl || !webuiKey) return;
+
   const pool = getPool();
   const { rows } = await pool.query<{ n: number }>(
     "SELECT count(*)::int AS n FROM registered_servers",
   );
   if (rows[0].n > 0) return;
 
-  const { serverUrl, webuiKey, caCert, sslNoVerify, authActor } = getConfig();
   await pool.query(
     `INSERT INTO registered_servers
        (name, base_url, ca_cert, webui_key_encrypted, impersonation_username, tls_no_verify)

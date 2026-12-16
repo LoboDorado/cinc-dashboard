@@ -63,7 +63,7 @@ services:
   # standing bootstrap admin, so a schema that doesn't exist yet would fail
   # every request, not just degrade gracefully.
   migrate:
-    image: ${CINC_DASHBOARD_IMAGE:-ghcr.io/cinc-project/cinc-dashboard:0.9.0}
+    image: ${CINC_DASHBOARD_IMAGE:-ghcr.io/cinc-project/cinc-dashboard:0.1.6}
     restart: "no"
     depends_on:
       postgres:
@@ -76,7 +76,7 @@ services:
     # The published release matching this checkout (bumped by
     # scripts/set-version.mjs at release time). Set CINC_DASHBOARD_IMAGE in .env
     # to pin another tag or digest; compose.build.yaml builds this checkout.
-    image: ${CINC_DASHBOARD_IMAGE:-ghcr.io/cinc-project/cinc-dashboard:0.9.0}
+    image: ${CINC_DASHBOARD_IMAGE:-ghcr.io/cinc-project/cinc-dashboard:0.1.6}
 
     restart: unless-stopped
     init: true # tini as PID 1, for clean signal handling and zombie reaping
