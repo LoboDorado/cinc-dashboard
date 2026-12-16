@@ -13,7 +13,8 @@ import { listForAccount } from "@/lib/admin/profile-publishers";
 import { listRegisteredServers } from "@/lib/admin/servers";
 import { isPlatformAdminAccount } from "@/lib/admin/access";
 import { currentAccountId } from "@/lib/guard";
-import { deleteGroupAccountAction, revokeRoleGrantAction } from "../actions";
+import { deleteAccountAction, deleteGroupAccountAction, revokeRoleGrantAction } from "../actions";
+import { DeleteAccountButton } from "@/components/admin/delete-account-button";
 import { formatWhen, namespaceLabel } from "@/app/admin/collectors/[collectorId]/format";
 
 function describeScope(
@@ -87,8 +88,15 @@ export default async function AccountDetailPage({
         title={account.username}
         description={`${account.displayName} · ${SOURCE_LABELS[account.authSource]}`}
         actions={
-          isGroup && canViewGrants ? (
+          !canViewGrants ? undefined : isGroup ? (
             <DeleteGroupButton name={account.username} onDelete={deleteGroupAccountAction.bind(null, accountId)} />
+          ) : account.authSource !== "ldap_group" && accountId !== viewerId ? (
+            // Not on your own account: deletePersonAccount refuses that anyway.
+            <DeleteAccountButton
+              name={account.username}
+              authSource={account.authSource}
+              onDelete={deleteAccountAction.bind(null, accountId)}
+            />
           ) : undefined
         }
       />

@@ -10,6 +10,7 @@ const {
   createLdapDashboardAccount,
   createLdapGroupDashboardAccount,
   deleteGroupAccount,
+  deletePersonAccount,
   createRoleGrant,
   revokeRoleGrant,
 } = vi.hoisted(() => ({
@@ -19,6 +20,7 @@ const {
   createLdapDashboardAccount: vi.fn(),
   createLdapGroupDashboardAccount: vi.fn(),
   deleteGroupAccount: vi.fn(),
+  deletePersonAccount: vi.fn(),
   createRoleGrant: vi.fn(),
   revokeRoleGrant: vi.fn(),
 }));
@@ -33,6 +35,7 @@ vi.mock("@/lib/admin/accounts", () => ({
   createLdapGroupDashboardAccount,
 }));
 vi.mock("@/lib/admin/groups", () => ({ deleteGroupAccount }));
+vi.mock("@/lib/admin/account-delete", () => ({ deletePersonAccount }));
 vi.mock("@/lib/admin/grants", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/admin/grants")>()),
   createRoleGrant,
@@ -44,6 +47,7 @@ import {
   createLdapAccountAction,
   createLdapGroupAccountAction,
   deleteGroupAccountAction,
+  deleteAccountAction,
   grantRoleAction,
   revokeRoleGrantAction,
   listOrgsForServerAction,
@@ -129,4 +133,19 @@ test("deleteGroupAccountAction deletes on behalf of the signed-in account", asyn
   deleteGroupAccount.mockResolvedValueOnce(undefined);
   await expect(deleteGroupAccountAction("g1")).resolves.toEqual({ ok: true });
   expect(deleteGroupAccount).toHaveBeenCalledWith("acct-1", "g1");
+});
+
+test("deleteAccountAction deletes a person's account on behalf of the signed-in account", async () => {
+  deletePersonAccount.mockResolvedValueOnce(undefined);
+  await expect(deleteAccountAction("p1")).resolves.toEqual({ ok: true });
+  expect(deletePersonAccount).toHaveBeenCalledWith("acct-1", "p1");
+});
+
+test("deleteAccountAction reports why it refused: your own account, the last Platform Admin, or no permission", async () => {
+  const { AccountConflictError } = await import("@/lib/admin/account-errors");
+  const { AccessDeniedError } = await import("@/lib/admin/access");
+  deletePersonAccount.mockRejectedValueOnce(new AccountConflictError("You can't delete your own account."));
+  await expect(deleteAccountAction("acct-1")).resolves.toEqual({ error: "You can't delete your own account." });
+  deletePersonAccount.mockRejectedValueOnce(new AccessDeniedError());
+  await expect(deleteAccountAction("p1")).resolves.toEqual({ error: "forbidden" });
 });

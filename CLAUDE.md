@@ -122,6 +122,9 @@ lib/admin/                  the authorization chokepoint -- every Cinc Server ca
                                CincPath brand -- can't be fabricated outside this file)
   groups.ts                   LDAP group accounts: members, an account's groups, delete
                                (Platform Admin only, audited)
+  account-delete.ts           deleting a person's account, local or LDAP (Platform
+                               Admin only, audited); refuses your own account and the
+                               last Platform Admin, a guard inside the DELETE itself
   profile-publishers.ts       Profile Publisher grants (own table, migration 0010):
                                grant/revoke (Platform Admin only, audited),
                                canPublish, requireProfilePublisher (audit-then-throw)

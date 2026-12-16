@@ -9,6 +9,14 @@ version here matches the image tag it was built as.
 
 ## Unreleased
 
+- A Platform Admin can delete a person's account, local or LDAP, from its
+  page (Admin → Accounts). Its role and Profile Publisher grants go with it,
+  so a session it still has loses access at once; the audit log keeps its
+  entries under its username. No one can delete their own account, or the
+  last account holding Platform Admin (an LDAP group account holding it
+  counts as another). Audited as `dashboard_account.delete`. Before this,
+  only LDAP group accounts could be deleted.
+
 ## 0.2.1 - 2026-12-16
 
 - The sidebar is the same on every page. Opening a node (or any other
