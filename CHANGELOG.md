@@ -9,6 +9,8 @@ version here matches the image tag it was built as.
 
 ## Unreleased
 
+## 0.2.1 - 2026-12-16
+
 - The sidebar is the same on every page. Opening a node (or any other
   object) from an aggregated list used to add the org's Dashboard at the
   top and its Role grants at the bottom. The breadcrumb's org link still
