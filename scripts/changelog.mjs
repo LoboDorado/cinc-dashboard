@@ -109,12 +109,15 @@ export function extractSection(text, version) {
   return match ? `${match.body.trim()}\n` : "";
 }
 
+// execFileSync runs git without a shell, so nothing here is interpreted by
+// one; refs go after --end-of-options, so a ref (a tag name, --from/--to)
+// can never be read as a git option such as --output.
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
 
 /** Squash-merge commit subjects in (from, to], newest first. */
 export function subjectsBetween(from, to) {
   const range = from ? `${from}..${to}` : to;
-  return git("log", "--no-merges", "--format=%s", range).split("\n").filter(Boolean);
+  return git("log", "--no-merges", "--format=%s", "--end-of-options", range).split("\n").filter(Boolean);
 }
 
 const usage = `usage: changelog.mjs <version> [--from <ref>] [--to <ref>] [--date YYYY-MM-DD]
@@ -153,7 +156,7 @@ async function main(argv) {
   let from = flag(argv, "--from");
   if (from === undefined) {
     try {
-      from = git("describe", "--tags", "--abbrev=0", to);
+      from = git("describe", "--tags", "--abbrev=0", "--end-of-options", to);
     } catch {
       from = "";
     }
