@@ -94,13 +94,16 @@ test("the node detail page's Compliance tab is keyboard-reachable and shows the 
 
   const detailsTab = page.getByRole("tab", { name: "Details" });
   await detailsTab.focus();
+  // Details, Converge runs, Compliance.
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Converge runs", selected: true })).toBeVisible();
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("tab", { name: "Compliance", selected: true })).toBeVisible();
 
-  await expect(
-    page.getByText("No collector is registered for this server yet."),
-  ).toBeVisible();
-  await expect(page.getByRole("link", { name: "Register a collector" })).toHaveAttribute(
+  // The Converge runs panel says the same, so look only inside this one.
+  const panel = page.getByRole("tabpanel", { name: "Compliance" });
+  await expect(panel.getByText("No collector is registered for this server yet.")).toBeVisible();
+  await expect(panel.getByRole("link", { name: "Register a collector" })).toHaveAttribute(
     "href",
     "/admin/collectors/new",
   );
