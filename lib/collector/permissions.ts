@@ -8,7 +8,16 @@
 export const ALL_NAMESPACES = "*";
 
 /**
- * Every permission a key can hold, in the collector's display order.
+ * Every permission the dashboard can grant, in the collector's display order.
+ *
+ * Deliberately absent: `reports:write-any-org` (collector 0.3.0 and later),
+ * which lets cinc-server-ng's forwarding key file runs for every org it
+ * serves. It reaches past the key's org, so the collector grants it only
+ * through its CLI and refuses it over the API, and no preset (admin
+ * included) holds it. A key that holds it still lists it: grants are shown
+ * as the collector sends them. Adding it here would also make
+ * missingAdminPermissions warn about the dashboard's own admin key.
+ *
  * `retention:admin` (view and change the org's retention settings) is new in
  * collector 0.1.6, whose admin preset includes it; an older collector
  * refuses it as unknown.

@@ -8,7 +8,7 @@
 # 
 # The .npmrc will be used during build and is not included in the final image.
 
-FROM node:26-alpine AS deps
+FROM node:26-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3 AS deps
 WORKDIR /app
 # Node 25+ no longer bundles Corepack, so install it before enabling. Corepack
 # then uses the pnpm version pinned by package.json's "packageManager" field.
@@ -35,7 +35,7 @@ RUN sh -c 'if [ -f /root/.npmrc ]; then \
     fi' && \
     pnpm install --frozen-lockfile
 
-FROM node:26-alpine AS build
+FROM node:26-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3 AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 # Copy entire /usr/local from deps to get pnpm with all dependencies
@@ -44,7 +44,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN pnpm build
 
-FROM node:26-alpine AS run
+FROM node:26-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3 AS run
 WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
