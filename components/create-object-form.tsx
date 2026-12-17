@@ -138,7 +138,10 @@ export function CreateObjectForm({
         if (onCreated) {
           onCreated(trimmed);
         } else {
-          router.push(`${backHref}/${encodeURIComponent(trimmed)}`);
+          // Client-side navigation under a path the page passed in, with the name
+          // encoded as one segment: not an HTML response sink. js-express-xss
+          // misfires on Next's router here.
+          router.push(`${backHref}/${encodeURIComponent(trimmed)}`); // nosemgrep: js-express-xss
         }
         router.refresh();
       } else {

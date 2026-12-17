@@ -38,6 +38,13 @@ export function ScopedNewObjectForm({
   const [choice, setChoice] = useState<ScopeOption | null>(options.length === 1 ? options[0] : null);
   const router = useRouter();
 
+  function openCreated(scope: ScopeOption, name: string) {
+    // Client-side navigation to an internal path the app builds itself
+    // (objectPath encodes each segment under a fixed /servers/... prefix): not an
+    // HTML response sink. js-express-xss misfires on Next's router here.
+    router.push(objectPath(scope.serverId, scope.org, listKind, name)); // nosemgrep: js-express-xss
+  }
+
   if (options.length === 0) {
     return (
       <p className="text-sm text-danger">
@@ -56,7 +63,7 @@ export function ScopedNewObjectForm({
           initialJson={initialJson}
           nameKind={nameKind}
           onCreate={action.bind(null, choice.serverId, choice.org)}
-          onCreated={(name) => router.push(objectPath(choice.serverId, choice.org, listKind, name))}
+          onCreated={(name) => openCreated(choice, name)}
         />
       )}
     </div>

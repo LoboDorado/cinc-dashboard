@@ -127,7 +127,10 @@ export function ObjectEditor({
       const res = await onDuplicate(newName, initialJson);
       if ("ok" in res) {
         setDuplicating(false);
-        router.push(`${duplicateBasePath ?? backHref}/${encodeURIComponent(newName)}`);
+        // Client-side navigation under a path the page passed in, with the name
+        // encoded as one segment: not an HTML response sink. js-express-xss
+        // misfires on Next's router here.
+        router.push(`${duplicateBasePath ?? backHref}/${encodeURIComponent(newName)}`); // nosemgrep: js-express-xss
         router.refresh();
       } else {
         setDupError(explain(res.error));

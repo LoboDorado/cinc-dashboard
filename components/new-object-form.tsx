@@ -60,7 +60,10 @@ export function NewObjectForm({
         if (onCreated) {
           onCreated(name);
         } else {
-          router.push(`${backHref}/${encodeURIComponent(name)}`);
+          // Client-side navigation under a path the page passed in, with the name
+          // encoded as one segment: not an HTML response sink. js-express-xss
+          // misfires on Next's router here.
+          router.push(`${backHref}/${encodeURIComponent(name)}`); // nosemgrep: js-express-xss
         }
         router.refresh();
       } else {
