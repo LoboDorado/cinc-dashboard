@@ -33,12 +33,21 @@ docker run -d --rm --name "$pg" --network "$net" \
   postgres:17-alpine >/dev/null
 
 echo "==> waiting for postgres"
+# Over TCP, not the socket: on first start the image runs a temporary server
+# that answers only on its Unix socket, then restarts, and a client connecting
+# in between is refused or cut off.
+pg_ready=""
 for _ in $(seq 1 30); do
-  if docker exec "$pg" pg_isready -U smoke -d smoke >/dev/null 2>&1; then
+  if docker exec "$pg" pg_isready -h 127.0.0.1 -U smoke -d smoke >/dev/null 2>&1; then
+    pg_ready=1
     break
   fi
   sleep 1
 done
+if [[ -z "$pg_ready" ]]; then
+  echo "postgres didn't become ready within 30s" >&2
+  exit 1
+fi
 
 db_url="postgres://smoke:smoke@$pg:5432/smoke"
 
