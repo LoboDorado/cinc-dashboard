@@ -9,6 +9,8 @@ version here matches the image tag it was built as.
 
 ## Unreleased
 
+## 0.3.1 - 2026-12-17
+
 ### Security
 
 - Next.js 16.4.6 (was 16.4.4), which fixes seven advisories. One applies
