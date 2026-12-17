@@ -226,14 +226,17 @@ packages whose parent pins a vulnerable range — currently `undici` 7.x, which
 `jsdom` (dev only) already resolves to; the override keeps it at the patched
 `^7.29.1` and leaves our direct `undici` 8.x alone. (The old `postcss` and
 `sharp` overrides were dropped once `next` 16.4.4 pinned `postcss 8.5.23` and
-`sharp ^0.35.5` itself.) `minimatch` 10.x (eslint, typescript-eslint;
-dev only) is lifted to `^11.0.1`, which has the same exports and only drops
-Node 18. The 3.x copies inside eslint 9 (`@eslint/config-array`,
+`sharp ^0.35.5` itself.) `minimatch` 10.x and early 11.x (eslint,
+typescript-eslint; dev only) is lifted to `^11.0.8`, the fix for three
+advisories; 11.x has the same exports as 10.x and only drops Node 18.
+`cross-spawn` 7.x below 7.1.1 (eslint; dev only) is lifted to `^7.1.1`.
+The 3.x `minimatch` copies inside eslint 9 (`@eslint/config-array`,
 `@eslint/eslintrc`) are deliberately **not** overridden: 3.x's CommonJS export
 is the callable `minimatch()` function and 11.x's is not, and the fix needs
 eslint 10, which `eslint-config-next`'s react/import/jsx-a11y plugins don't
-support yet. That leaves one moderate `pnpm audit` finding (GHSA-g3hv-75wg-m249,
-a DoS from crafted glob patterns, which only come from our own lint config).
+support yet. As of 2026-12-17, with `next` 16.4.6, `pnpm audit` finds
+nothing. CI's `audit` job fails on any finding in shipped dependencies
+(`pnpm audit --prod`), and on a high or critical one anywhere.
 
 `vite` is a direct devDependency only so its version can be patched: it's a
 peer of `vitest` and `@vitejs/plugin-react`, so `pnpm update` never moves it on

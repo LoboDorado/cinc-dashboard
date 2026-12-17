@@ -9,6 +9,28 @@ version here matches the image tag it was built as.
 
 ## Unreleased
 
+### Security
+
+- Next.js 16.4.6 (was 16.4.4), which fixes seven advisories. One applies
+  here: cross-client response injection and disclosure in self-hosted apps
+  that forward fetched responses (GHSA-pc58-hwjq-p385), as the profile
+  download does. The others cover Edge runtime routes, `use cache`, Cache
+  Components, and SVG handling in image optimization, none of which the
+  dashboard uses (its only images are its own PNGs).
+- Development tooling only: `vite` 8.4.2, which fixes a remote code
+  execution through the network-exposed dev server. The overrides lift
+  `cross-spawn` to 7.1.1 and `minimatch` to 11.0.8. `pnpm audit` now finds
+  nothing.
+- The Dockerfile's `node:26-alpine` base image is pinned by digest.
+- `SECURITY.md` says how to report a vulnerability privately.
+
+### CI
+
+- A new `audit` job fails on any known vulnerability in shipped
+  dependencies, and on a high or critical one in development tooling.
+- The xgrep scanner is pinned at 0.147.0, `ci.yml` runs with a read-only
+  token, and no checkout that doesn't push leaves the token on disk.
+
 ## 0.3.0 - 2026-12-16
 
 - A Platform Admin can delete a person's account, local or LDAP, from its
