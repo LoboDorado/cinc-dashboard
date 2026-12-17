@@ -137,10 +137,21 @@ pg_port="$(docker port "$pg_container" 5432/tcp | head -n1 | cut -d: -f2)"
 CINC_DASHBOARD_DATABASE_URL="postgres://e2e:e2e@127.0.0.1:$pg_port/e2e"
 export CINC_DASHBOARD_DATABASE_URL
 
+# Over TCP, not the socket: on first start the image runs a temporary server
+# that answers only on its Unix socket, then restarts, and a client connecting
+# in between is cut off ("Connection terminated unexpectedly").
+pg_ready=""
 for _ in $(seq 1 30); do
-  docker exec "$pg_container" pg_isready -U e2e -d e2e >/dev/null 2>&1 && break
+  if docker exec "$pg_container" pg_isready -h 127.0.0.1 -U e2e -d e2e >/dev/null 2>&1; then
+    pg_ready=1
+    break
+  fi
   sleep 1
 done
+if [[ -z "$pg_ready" ]]; then
+  echo "postgres didn't become ready within 30s" >&2
+  exit 1
+fi
 
 echo "==> applying migrations and seeding the platform_admin account"
 node scripts/migrate.mjs
