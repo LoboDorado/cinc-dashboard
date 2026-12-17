@@ -41,8 +41,8 @@ export function ScopedNewObjectForm({
   function openCreated(scope: ScopeOption, name: string) {
     // Client-side navigation to an internal path the app builds itself
     // (objectPath encodes each segment under a fixed /servers/... prefix): not an
-    // HTML response sink. js-express-xss misfires on Next's router here.
-    router.push(objectPath(scope.serverId, scope.org, listKind, name)); // nosemgrep: js-express-xss
+    // HTML response sink. js-express-xss misfires on Next's router here. nogrep: js-express-xss
+    router.push(objectPath(scope.serverId, scope.org, listKind, name));
   }
 
   if (options.length === 0) {

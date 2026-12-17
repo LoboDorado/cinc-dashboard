@@ -129,8 +129,8 @@ export function ObjectEditor({
         setDuplicating(false);
         // Client-side navigation under a path the page passed in, with the name
         // encoded as one segment: not an HTML response sink. js-express-xss
-        // misfires on Next's router here.
-        router.push(`${duplicateBasePath ?? backHref}/${encodeURIComponent(newName)}`); // nosemgrep: js-express-xss
+        // misfires on Next's router here. nogrep: js-express-xss
+        router.push(`${duplicateBasePath ?? backHref}/${encodeURIComponent(newName)}`);
         router.refresh();
       } else {
         setDupError(explain(res.error));

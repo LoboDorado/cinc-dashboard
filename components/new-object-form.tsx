@@ -62,8 +62,8 @@ export function NewObjectForm({
         } else {
           // Client-side navigation under a path the page passed in, with the name
           // encoded as one segment: not an HTML response sink. js-express-xss
-          // misfires on Next's router here.
-          router.push(`${backHref}/${encodeURIComponent(name)}`); // nosemgrep: js-express-xss
+          // misfires on Next's router here. nogrep: js-express-xss
+          router.push(`${backHref}/${encodeURIComponent(name)}`);
         }
         router.refresh();
       } else {

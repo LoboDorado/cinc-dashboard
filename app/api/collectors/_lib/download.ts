@@ -64,8 +64,8 @@ export async function downloadProfile(req: Request, target: DownloadTarget): Pro
     if (profile.version) headers.set("X-Profile-Version", headerToken(profile.version));
     // A download, not a page: Content-Disposition is attachment, the type is
     // always a tarball's (tarballType), and next.config.ts sends nosniff, so no
-    // browser renders the body.
-    return new Response(profile.body, { status: 200, headers }); // nosemgrep: js-express-xss
+    // browser renders the body. nogrep: js-express-xss
+    return new Response(profile.body, { status: 200, headers });
   } catch (e) {
     if (isUnsafePathError(e)) return jsonError(400, "invalid name");
     if (isCollectorError(e)) return collectorFailure(e);

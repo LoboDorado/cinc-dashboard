@@ -27,7 +27,7 @@ invariants" below; this is a deliberate, documented departure from a simpler
 - `make test` / `pnpm test` — Vitest (run once). `pnpm test <name>` filters.
 - `make build` / `pnpm build` — production build (also the type check).
 - `make lint` — eslint. `make check` — test + lint + build. CI also runs `make e2e`, which `make check` doesn't, so run it too after changing a page's structure (a tab added to the node page in 0.1.6 broke an e2e test that went unnoticed until CI ran).
-- CI's `xgrep` code-scanning check fails on new error or high-severity alerts. Triage a false positive with a short reason above the line and `// nosemgrep: <rule-id>` on the flagged line itself (move an inline JSX arrow into a named function so the marker fits).
+- CI's `xgrep` code-scanning check fails on new error or high-severity alerts. Triage a false positive with a short reason in a comment on the line directly above it, ending `nogrep: <rule-id>`; xgrep ignores `// nosemgrep:`, which older code here still uses. Move an inline JSX arrow into a named function so the comment fits.
 - `make e2e` — Playwright (`e2e/`) against a throwaway cinc-server-ng (pinned in `scripts/e2e.sh`, seeded from `e2e/fixtures/state`).
 - `make smoke` — build the image and verify `/api/healthz` (needs Docker).
 - `make helm-lint` / `make helm-template` — validate the chart.
