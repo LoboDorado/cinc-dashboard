@@ -32,13 +32,15 @@ describe("MobileNav", () => {
     await open();
     const drawer = screen.getByRole("dialog", { name: "Menu" });
     const links = within(drawer).getByRole("navigation", { name: "Primary" });
-    expect(within(links).getByRole("link", { name: "Dashboard" })).toHaveAttribute(
-      "aria-current",
-      "page",
+    // A standalone (already-migrated) section links to its aggregated,
+    // scope-free route instead of the current org.
+    expect(within(links).getByRole("link", { name: "Data Bags" })).toHaveAttribute(
+      "href",
+      "/data_bags",
     );
     expect(within(links).getByRole("link", { name: "Clients" })).toHaveAttribute(
       "href",
-      "/servers/s1/orgs/acme/clients",
+      "/clients",
     );
     expect(within(drawer).getByRole("link", { name: "Tim Smith" })).toBeInTheDocument();
     expect(within(drawer).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
@@ -74,5 +76,27 @@ describe("MobileNav", () => {
     const { container } = render(<MobileNav server="s1" org="acme" displayName="Tim Smith" />);
     await open();
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  // Every section is aggregated now, so an org page (a node's, say) lists the
+  // same links as the scope-free pages: no org Dashboard at the top, no org
+  // Role grants at the bottom. The breadcrumb's org link reaches the org's
+  // Dashboard, and that page links to its Role grants.
+  it("lists the same sections on an org page as on a scope-free page", async () => {
+    const labels = async (props: { server?: string; org?: string }) => {
+      const { unmount } = render(<MobileNav {...props} displayName="Tim Smith" />);
+      await open();
+      const links = within(screen.getByRole("navigation", { name: "Primary" }));
+      const names = links.getAllByRole("link").map((a) => a.textContent);
+      unmount();
+      return names;
+    };
+    nav.pathname = "/servers/s1/orgs/acme/nodes/web01";
+    const onOrgPage = await labels({ server: "s1", org: "acme" });
+    nav.pathname = "/nodes";
+    const onScopeFreePage = await labels({});
+    expect(onOrgPage).toEqual(onScopeFreePage);
+    expect(onOrgPage).not.toContain("Dashboard");
+    expect(onOrgPage).not.toContain("Role grants");
   });
 });

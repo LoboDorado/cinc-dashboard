@@ -1,9 +1,9 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-ingress-egress
+  name: {{ include "cinc-dashboard.fullname" . }}
   labels:
-    app.kubernetes.io/name: cinc-dashboard
+    {{- include "cinc-dashboard.labels" . | nindent 4 }}
 spec:
   policyTypes: ["Ingress", "Egress"]
   ingress:
@@ -14,12 +14,26 @@ spec:
       protocol: TCP
   egress:
   - ports:
+    # DNS. Without it, this policy blocks name lookups, so no hostname
+    # (database, LDAP, registered servers) resolves unless another policy
+    # allows them.
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
     - port: 443
       protocol: TCP
     - port: 80
       protocol: TCP
     - port: 3000
       protocol: TCP
+    # The dashboard's own Postgres (dashboardDatabaseUrl).
+    - port: {{ .Values.databasePort | default 5432 }}
+      protocol: TCP
+    {{- range .Values.extraEgressPorts }}
+    - port: {{ . }}
+      protocol: TCP
+    {{- end }}
     {{- if eq .Values.authMode "ldap" }}
     # LDAP bind auth (lib/ldap/client.ts) needs egress to the directory.
     # Covers both plaintext (389) and LDAPS (636); if your directory listens

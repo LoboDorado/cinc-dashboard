@@ -7,12 +7,17 @@
 import "server-only";
 import { getPool } from "../db/client";
 import { hashPassword } from "../dashboard/password";
+import { AccountConflictError, InvalidDnError } from "./account-errors";
+import { canonicalDn } from "../ldap/dn";
+
+/** "ldap_group" is an LDAP group: it holds grants for its members, and never signs in. */
+export type AuthSource = "local" | "ldap" | "ldap_group";
 
 export type DashboardAccountSummary = {
   id: string;
   username: string;
   displayName: string;
-  authSource: "local" | "ldap";
+  authSource: AuthSource;
   createdAt: string;
 };
 
@@ -20,7 +25,7 @@ type AccountRow = {
   id: string;
   username: string;
   display_name: string;
-  auth_source: "local" | "ldap";
+  auth_source: AuthSource;
   created_at: string;
 };
 
@@ -49,12 +54,7 @@ export async function getAccountByUsername(username: string): Promise<DashboardA
   return rows[0] ? mapAccountRow(rows[0]) : null;
 }
 
-export class AccountConflictError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "AccountConflictError";
-  }
-}
+export { AccountConflictError, InvalidDnError } from "./account-errors";
 
 /** Postgres unique_violation. `username` and `ldap_dn` both have UNIQUE constraints (migration 0001). */
 function isUniqueViolation(e: unknown): boolean {
@@ -64,7 +64,7 @@ function isUniqueViolation(e: unknown): boolean {
 async function insertAccount(
   username: string,
   displayName: string,
-  authSource: "local" | "ldap",
+  authSource: AuthSource,
   passwordHash: string | null,
   ldapDn: string | null,
 ): Promise<string> {
@@ -96,16 +96,81 @@ export async function createLocalDashboardAccount(
   return insertAccount(username, displayName, "local", passwordHash, null);
 }
 
+/** `dn` in its one stored spelling (lib/ldap/dn.ts), or InvalidDnError. */
+function storedDn(dn: string, example: string): string {
+  let canonical = "";
+  try {
+    canonical = canonicalDn(dn);
+  } catch {
+    // reported below
+  }
+  // ldapjs parses an empty string as the (valid, empty) root DN.
+  if (!canonical) {
+    throw new InvalidDnError(
+      dn.trim() ? `"${dn.trim()}" isn't a DN: enter the full DN, such as ${example}` : `enter the full DN, such as ${example}`,
+    );
+  }
+  return canonical;
+}
+
 /**
  * Links a dashboard account to an existing LDAP directory entry by DN.
- * Pre-provisioning, not auto-creation on first bind: a successful bind
- * proves identity, but only against a DN already linked here, mirroring the
- * old "the submitted username must already exist" rule for Cinc users.
+ * A successful bind proves identity, but only against the DN linked here.
+ * (A member of an LDAP group account holding a grant needs no such account:
+ * lib/dashboard/auth.ts creates one at their first sign-in.)
  */
 export async function createLdapDashboardAccount(
   username: string,
   ldapDn: string,
   displayName: string,
 ): Promise<string> {
-  return insertAccount(username, displayName, "ldap", null, ldapDn);
+  const dn = storedDn(ldapDn, "CN=jdoe,OU=Users,DC=example,DC=com");
+  return insertAccount(username, displayName, "ldap", null, dn);
+}
+
+/**
+ * The value of a DN's first component, unescaped: "Chef_Admins" for
+ * "CN=Chef_Admins,OU=Groups,DC=example,DC=com". Null if `dn` doesn't
+ * start with "attribute=value".
+ */
+export function firstRdnValue(dn: string): string | null {
+  const eq = dn.indexOf("=");
+  if (eq <= 0) return null;
+  let value = "";
+  for (let i = eq + 1; i < dn.length; i++) {
+    const c = dn[i];
+    if (c === "\\" && i + 1 < dn.length) {
+      const hex = dn.slice(i + 1, i + 3);
+      if (/^[0-9a-fA-F]{2}$/.test(hex)) {
+        value += String.fromCharCode(parseInt(hex, 16));
+        i += 2;
+      } else {
+        value += dn[++i];
+      }
+    } else if (c === "," || c === "+") {
+      break;
+    } else {
+      value += c;
+    }
+  }
+  return value.trim() || null;
+}
+
+/**
+ * Links a group account to an LDAP group by DN. Its members may sign in once
+ * it holds a role or Profile Publisher grant, and get its grants
+ * (lib/dashboard/auth.ts). `name` defaults to the DN's first component, the
+ * group's CN; with Active Directory that's usually its sAMAccountName, which
+ * no person's username can share.
+ */
+export async function createLdapGroupDashboardAccount(
+  groupDn: string,
+  name: string,
+  displayName: string,
+): Promise<string> {
+  const example = "CN=Dashboard_Users,OU=Groups,DC=example,DC=com";
+  const dn = storedDn(groupDn, example);
+  const groupName = name.trim() || firstRdnValue(dn);
+  if (!groupName) throw new InvalidDnError(`enter the group's full DN, such as ${example}`);
+  return insertAccount(groupName, displayName.trim() || groupName, "ldap_group", null, dn);
 }

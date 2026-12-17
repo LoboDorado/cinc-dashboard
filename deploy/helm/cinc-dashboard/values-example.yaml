@@ -1,11 +1,13 @@
 # Minimal working configuration.
 #   helm install cinc-dashboard ./deploy/helm/cinc-dashboard \
-#     -f values-example.yaml \
-#     --set-file webuiKey=/etc/opscode/webui_priv.pem
+#     -f values-example.yaml
+#
+# Cinc Servers and Collectors are registered from the admin UI after setup.
 
-cincServerUrl: https://chef.example.com
-
-# Provide the webui private key (here via --set-file, shown inline for clarity):
+# Optional: auto-register one Cinc Server on first boot instead. Set both or
+# neither (webuiKey via --set-file webuiKey=/etc/opscode/webui_priv.pem, or
+# inline as shown):
+# cincServerUrl: https://chef.example.com
 # webuiKey: |
 #   -----BEGIN RSA PRIVATE KEY-----
 #   ...
@@ -27,6 +29,7 @@ dashboardDatabaseUrl: postgres://user:password@postgres.example.com:5432/cinc_da
 #   bindDn: cn=svc-cinc-dashboard,ou=service-accounts,dc=example,dc=com
 #   bindPassword: "" # set here, via --set, or via existingSecret's LDAP_BIND_PASSWORD
 #   userFilter: (sAMAccountName={{username}}) # Active Directory; default (uid={{username}}) suits OpenLDAP
+#   groupMembership: nested # Active Directory: LDAP group accounts count nested groups' members; default direct
 
 ingress:
   enabled: true

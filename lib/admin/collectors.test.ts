@@ -15,7 +15,12 @@ import {
   updateRegisteredCollector,
   deleteRegisteredCollector,
   listRegisteredCollectors,
+  getCollectorsForServer,
+  getDecryptedCollector,
+  anyCollectorRegistered,
 } from "./collectors";
+import { encrypt } from "../db/secretbox";
+import { NameTakenError } from "../db/unique";
 
 beforeEach(() => {
   query.mockReset();
@@ -138,4 +143,125 @@ test("deleteRegisteredCollector deletes by id", async () => {
   query.mockResolvedValueOnce({ rows: [] });
   await deleteRegisteredCollector("c1");
   expect(query).toHaveBeenCalledWith("DELETE FROM registered_collectors WHERE id = $1", ["c1"]);
+});
+
+test("getCollectorsForServer decrypts the bearer token (and CA cert) of every linked collector", async () => {
+  query.mockResolvedValueOnce({
+    rows: [
+      {
+        id: "c1",
+        name: "Collector A",
+        base_url: "https://collector.example.com",
+        bearer_token_encrypted: encrypt("secret-token"),
+        ca_cert: "-----BEGIN CERTIFICATE-----",
+        tls_no_verify: false,
+      },
+    ],
+  });
+  const result = await getCollectorsForServer("s1");
+  expect(query).toHaveBeenCalledWith(expect.stringContaining("WHERE cs.server_id = $1"), ["s1"]);
+  expect(result).toEqual([
+    {
+      id: "c1",
+      name: "Collector A",
+      baseUrl: "https://collector.example.com",
+      bearerToken: "secret-token",
+      caCert: "-----BEGIN CERTIFICATE-----",
+      tlsNoVerify: false,
+    },
+  ]);
+});
+
+test("getCollectorsForServer returns an empty array when no collector is linked", async () => {
+  query.mockResolvedValueOnce({ rows: [] });
+  expect(await getCollectorsForServer("s-unlinked")).toEqual([]);
+});
+
+test("anyCollectorRegistered is true when at least one of the given servers has a collector linked", async () => {
+  query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({
+    rows: [
+      {
+        id: "c1",
+        name: "Collector A",
+        base_url: "https://collector.example.com",
+        bearer_token_encrypted: encrypt("secret-token"),
+        ca_cert: null,
+        tls_no_verify: false,
+      },
+    ],
+  });
+  expect(await anyCollectorRegistered(["s-unlinked", "s1"])).toBe(true);
+});
+
+test("anyCollectorRegistered is false when none of the given servers has a collector linked", async () => {
+  query.mockResolvedValue({ rows: [] });
+  expect(await anyCollectorRegistered(["s1", "s2"])).toBe(false);
+});
+
+test("anyCollectorRegistered dedupes repeated server ids into one call each", async () => {
+  query.mockResolvedValue({ rows: [] });
+  await anyCollectorRegistered(["s1", "s1", "s1"]);
+  expect(query).toHaveBeenCalledTimes(1);
+});
+
+const COLLECTOR_ID = "00000000-0000-4000-8000-0000000000c1";
+
+test("getDecryptedCollector looks one collector up by id and decrypts its bearer token", async () => {
+  query.mockResolvedValueOnce({
+    rows: [
+      {
+        id: COLLECTOR_ID,
+        name: "Collector A",
+        base_url: "https://collector.example.com",
+        bearer_token_encrypted: encrypt("secret-token"),
+        ca_cert: null,
+        tls_no_verify: true,
+      },
+    ],
+  });
+  const result = await getDecryptedCollector(COLLECTOR_ID);
+  expect(query).toHaveBeenCalledWith(expect.stringContaining("WHERE id = $1"), [COLLECTOR_ID]);
+  expect(result).toEqual({
+    id: COLLECTOR_ID,
+    name: "Collector A",
+    baseUrl: "https://collector.example.com",
+    bearerToken: "secret-token",
+    caCert: undefined,
+    tlsNoVerify: true,
+  });
+});
+
+test("getDecryptedCollector returns null for an unknown id", async () => {
+  query.mockResolvedValueOnce({ rows: [] });
+  expect(await getDecryptedCollector(COLLECTOR_ID)).toBeNull();
+});
+
+test("getDecryptedCollector returns null for a malformed id without querying", async () => {
+  expect(await getDecryptedCollector("c1")).toBeNull();
+  expect(query).not.toHaveBeenCalled();
+});
+
+function nameTaken(constraint: string): Error {
+  return Object.assign(new Error("duplicate key value violates unique constraint"), { code: "23505", constraint });
+}
+
+test("createRegisteredCollector reports a taken name instead of crashing", async () => {
+  query.mockRejectedValueOnce(nameTaken("registered_collectors_name_key"));
+  await expect(
+    createRegisteredCollector(
+      { name: "Collector A", baseUrl: "https://c.example.com", bearerToken: "t", tlsNoVerify: false, serverIds: [] },
+      "alice",
+    ),
+  ).rejects.toThrow(new NameTakenError('a collector named "Collector A" is already registered'));
+});
+
+test("updateRegisteredCollector reports a rename to a taken name instead of crashing", async () => {
+  query.mockRejectedValueOnce(nameTaken("registered_collectors_name_key"));
+  await expect(
+    updateRegisteredCollector(
+      "c1",
+      { name: "Collector B", baseUrl: "https://c.example.com", tlsNoVerify: false, serverIds: [] },
+      "alice",
+    ),
+  ).rejects.toThrow(new NameTakenError('a collector named "Collector B" is already registered'));
 });

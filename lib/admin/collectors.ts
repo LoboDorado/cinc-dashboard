@@ -1,10 +1,12 @@
 // Platform-Admin-only CRUD for registered Cinc Collectors, plus their
-// many-to-many linkage to registered servers. Storage/registration only --
-// no requests are made to a registered Collector yet (see CLAUDE.md).
+// many-to-many linkage to registered servers, and the decrypted lookups that
+// lib/collector/* uses to make requests to one.
 import "server-only";
 import { getPool } from "../db/client";
-import { encrypt } from "../db/secretbox";
+import { encrypt, decrypt } from "../db/secretbox";
 import { recordAudit } from "../db/audit";
+import { isUuid } from "../db/uuid";
+import { rethrowNameTaken } from "../db/unique";
 
 export type RegisteredCollectorSummary = {
   id: string;
@@ -73,6 +75,85 @@ export async function getRegisteredCollector(id: string): Promise<RegisteredColl
   return rows[0] ? toSummary(rows[0]) : null;
 }
 
+export type DecryptedCollector = {
+  id: string;
+  name: string;
+  baseUrl: string;
+  bearerToken: string;
+  caCert?: string;
+  tlsNoVerify: boolean;
+};
+
+type DecryptableCollectorRow = {
+  id: string;
+  name: string;
+  base_url: string;
+  bearer_token_encrypted: Buffer;
+  ca_cert: string | null;
+  tls_no_verify: boolean;
+};
+
+/**
+ * Reverse lookup of listRegisteredCollectors/getRegisteredCollector: every
+ * collector linked to `serverId`, with its bearer token (and CA cert, if any)
+ * already decrypted -- callers are about to make a live HTTP call, not
+ * render an admin summary, so there is no reason to hand back ciphertext.
+ * No access check here (pure storage read, like loadServer in
+ * lib/admin/access.ts) -- the caller's own requireObjectAccess call is the gate.
+ */
+export async function getCollectorsForServer(serverId: string): Promise<DecryptedCollector[]> {
+  const { rows } = await getPool().query<DecryptableCollectorRow>(
+    `SELECT c.id, c.name, c.base_url, c.bearer_token_encrypted, c.ca_cert, c.tls_no_verify
+       FROM registered_collectors c
+       JOIN registered_collector_servers cs ON cs.collector_id = c.id
+      WHERE cs.server_id = $1`,
+    [serverId],
+  );
+  return rows.map(toDecrypted);
+}
+
+/**
+ * One collector by id, with its bearer token (and CA cert, if any)
+ * decrypted, or null if there's no such collector (a malformed id included,
+ * since ids come from route params). For calls keyed by collector rather
+ * than by server: its keys, namespaces and profile library. No access check,
+ * like getCollectorsForServer -- the caller's requirePlatformAdmin /
+ * requireProfilePublisher is the gate.
+ */
+export async function getDecryptedCollector(id: string): Promise<DecryptedCollector | null> {
+  if (!isUuid(id)) return null;
+  const { rows } = await getPool().query<DecryptableCollectorRow>(
+    `SELECT id, name, base_url, bearer_token_encrypted, ca_cert, tls_no_verify
+       FROM registered_collectors
+      WHERE id = $1`,
+    [id],
+  );
+  return rows[0] ? toDecrypted(rows[0]) : null;
+}
+
+function toDecrypted(r: DecryptableCollectorRow): DecryptedCollector {
+  return {
+    id: r.id,
+    name: r.name,
+    baseUrl: r.base_url,
+    bearerToken: decrypt(r.bearer_token_encrypted),
+    caCert: r.ca_cert ?? undefined,
+    tlsNoVerify: r.tls_no_verify,
+  };
+}
+
+/**
+ * True if any of `serverIds` has a collector linked. A local indexed join,
+ * not a live collector HTTP call -- same reasoning as the node detail page's
+ * own "does this server have a collector" check. Dedupes by distinct id
+ * first, mirroring `getCollectorsForServer`'s own callers.
+ */
+export async function anyCollectorRegistered(serverIds: readonly string[]): Promise<boolean> {
+  const distinct = [...new Set(serverIds)];
+  const lists = await Promise.all(distinct.map((id) => getCollectorsForServer(id)));
+  return lists.some((l) => l.length > 0);
+}
+
 async function setLinkedServers(
   client: { query: (sql: string, params?: unknown[]) => Promise<unknown> },
   collectorId: string,
@@ -116,18 +197,30 @@ async function setLinkedServers(
   }
 }
 
+/** registered_collectors.name's UNIQUE constraint (migration 0003). */
+const COLLECTOR_NAME_KEY = "registered_collectors_name_key";
+
+function collectorNameTaken(name: string): string {
+  return `a collector named "${name}" is already registered`;
+}
+
 export async function createRegisteredCollector(
   input: RegisteredCollectorInput,
   actorUsername: string,
 ): Promise<string> {
   const pool = getPool();
-  const { rows } = await pool.query<{ id: string }>(
-    `INSERT INTO registered_collectors (name, base_url, ca_cert, bearer_token_encrypted, tls_no_verify)
-     VALUES ($1, $2, $3, $4, $5)
-     RETURNING id`,
-    [input.name, input.baseUrl, input.caCert ?? null, encrypt(input.bearerToken), input.tlsNoVerify],
-  );
-  const id = rows[0].id;
+  let id: string;
+  try {
+    const { rows } = await pool.query<{ id: string }>(
+      `INSERT INTO registered_collectors (name, base_url, ca_cert, bearer_token_encrypted, tls_no_verify)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id`,
+      [input.name, input.baseUrl, input.caCert ?? null, encrypt(input.bearerToken), input.tlsNoVerify],
+    );
+    id = rows[0].id;
+  } catch (e) {
+    rethrowNameTaken(e, COLLECTOR_NAME_KEY, collectorNameTaken(input.name));
+  }
   await setLinkedServers(pool, id, input.serverIds, actorUsername);
   return id;
 }
@@ -156,10 +249,14 @@ export async function updateRegisteredCollector(
   }
 
   params.push(id);
-  await pool.query(
-    `UPDATE registered_collectors SET ${sets.join(", ")}, updated_at = now() WHERE id = $${params.length}`,
-    params,
-  );
+  try {
+    await pool.query(
+      `UPDATE registered_collectors SET ${sets.join(", ")}, updated_at = now() WHERE id = $${params.length}`,
+      params,
+    );
+  } catch (e) {
+    rethrowNameTaken(e, COLLECTOR_NAME_KEY, collectorNameTaken(input.name));
+  }
   await setLinkedServers(pool, id, input.serverIds, actorUsername);
 }
 

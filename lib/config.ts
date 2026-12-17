@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 
 const schema = z.object({
-  CINC_SERVER_URL: z.string().url(),
+  // Optional pair: if both are set, first boot against an empty database
+  // registers that one server as "default" (lib/db/bootstrap.ts). Nothing
+  // else reads them -- every request signs with the registered server's own
+  // stored key -- so a fresh install can leave both unset and register
+  // servers from the admin UI instead.
+  CINC_SERVER_URL: z.string().url().optional(),
   // Provide the webui key inline OR via a file path (CINC_WEBUI_KEY_FILE).
   CINC_WEBUI_KEY: z.string().min(1).optional(),
   CINC_WEBUI_KEY_FILE: z.string().optional(),
@@ -49,6 +54,12 @@ const schema = z.object({
   // {{username}} is substituted with the escaped, submitted username — never
   // sprintf'd — so escaping only ever touches untrusted input.
   LDAP_USER_FILTER: z.string().optional(),
+  // How an LDAP group account's members are found: "direct" (default) asks
+  // the group whether its `member` attribute lists the person's DN, which
+  // any directory with groupOfNames-style groups answers; "nested" uses
+  // Active Directory's transitive matching rule, so members of a group
+  // inside the group count too.
+  LDAP_GROUP_MEMBERSHIP: z.enum(["direct", "nested"]).optional(),
   LDAP_SEARCH_TIMEOUT_MS: z.coerce.number().optional(),
   LDAP_TLS_NO_VERIFY: z.enum(["true", "false"]).optional(),
   // Separate from CINC_CA_CERT: the directory and the Cinc server are
@@ -63,14 +74,16 @@ export type LdapConfig = {
   bindDn?: string;
   bindPassword?: string;
   userFilter: string;
+  groupMembership: "direct" | "nested";
   searchTimeoutMs: number;
   tlsNoVerify: boolean;
   caCert?: string;
 };
 
 export type Config = {
-  serverUrl: string;
-  webuiKey: string;
+  /** Both or neither: the optional first-boot server seed. */
+  serverUrl?: string;
+  webuiKey?: string;
   sessionSecret: string;
   caCert?: string;
   sslNoVerify: boolean;
@@ -108,8 +121,12 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
   if (!webuiKey && env.CINC_WEBUI_KEY_FILE) {
     webuiKey = readPem(env.CINC_WEBUI_KEY_FILE, "CINC_WEBUI_KEY_FILE");
   }
-  if (!webuiKey) {
-    issues.push("CINC_WEBUI_KEY: set CINC_WEBUI_KEY or CINC_WEBUI_KEY_FILE");
+  // Either one alone can't seed a server, and silently skipping the seed
+  // would hide the misconfiguration.
+  if (Boolean(env.CINC_SERVER_URL) !== Boolean(webuiKey)) {
+    issues.push(
+      "CINC_SERVER_URL/CINC_WEBUI_KEY: set both (with CINC_WEBUI_KEY or CINC_WEBUI_KEY_FILE) or neither",
+    );
   }
 
   // The session secret may be inline (SESSION_SECRET) or a file
@@ -177,8 +194,8 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
   }
   const e = r.data;
   return {
-    serverUrl: e.CINC_SERVER_URL.replace(/\/$/, ""),
-    webuiKey: webuiKey!,
+    serverUrl: e.CINC_SERVER_URL?.replace(/\/$/, ""),
+    webuiKey,
     sessionSecret: sessionSecret!,
     caCert,
     sslNoVerify: e.CINC_SSL_NO_VERIFY === "true",
@@ -200,6 +217,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
             bindDn: e.LDAP_BIND_DN,
             bindPassword: ldapBindPassword,
             userFilter: e.LDAP_USER_FILTER ?? "(uid={{username}})",
+            groupMembership: e.LDAP_GROUP_MEMBERSHIP ?? "direct",
             searchTimeoutMs: e.LDAP_SEARCH_TIMEOUT_MS ?? 5000,
             tlsNoVerify: e.LDAP_TLS_NO_VERIFY === "true",
             caCert: ldapCaCert,

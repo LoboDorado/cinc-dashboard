@@ -1,7 +1,7 @@
 cinc-dashboard {{ .Chart.AppVersion }} is deploying.
-
-Server: {{ .Values.cincServerUrl }}
-
+{{ if .Values.cincServerUrl }}
+Server (auto-registered as "default" on first boot): {{ .Values.cincServerUrl }}
+{{ end }}
 {{- if .Values.ingress.enabled }}
 URL: http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.host }}
 {{- else }}
@@ -20,14 +20,8 @@ default login. Find it with:
 
 Visit /setup with that token to create the first account, granted Platform
 Admin -- the token stops working the moment the pod restarts if it isn't
-used first. From there, add more servers, collectors, accounts, and role
-grants from the admin UI (/admin).
-
-{{- if and (not .Values.existingSecret) (not .Values.webuiKey) }}
-
-WARNING: no webuiKey was provided. Set webuiKey (the contents of
-webui_priv.pem) or point existingSecret at a Secret that contains it.
-{{- end }}
+used first. From there, register Cinc Servers and Collectors, and add
+accounts and role grants, from the admin UI (/admin).
 
 {{- if and (not .Values.existingSecret) (not .Values.dashboardDatabaseUrl) }}
 

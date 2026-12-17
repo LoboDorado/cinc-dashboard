@@ -2,7 +2,13 @@
 
 import { currentAccountId } from "@/lib/guard";
 import { requirePlatformAdmin, listReachableOrgs } from "@/lib/admin/access";
-import { createLocalDashboardAccount, createLdapDashboardAccount } from "@/lib/admin/accounts";
+import {
+  createLocalDashboardAccount,
+  createLdapDashboardAccount,
+  createLdapGroupDashboardAccount,
+} from "@/lib/admin/accounts";
+import { deleteGroupAccount } from "@/lib/admin/groups";
+import { deletePersonAccount } from "@/lib/admin/account-delete";
 import { createRoleGrant, revokeRoleGrant } from "@/lib/admin/grants";
 import type { GrantScope, ObjectType, Role } from "@/lib/admin/policy";
 import { runAction, type ActionResult } from "@/lib/cinc/action";
@@ -32,6 +38,52 @@ export async function createLdapAccountAction(
     async () => {
       await requirePlatformAdmin(accountId);
       await createLdapDashboardAccount(username, ldapDn, displayName || username);
+    },
+    { revalidate: "/admin/accounts" },
+  );
+}
+
+/**
+ * Creates an LDAP group account. `name` may be empty: it then defaults to
+ * the group's CN, from `groupDn`.
+ */
+export async function createLdapGroupAccountAction(
+  groupDn: string,
+  name: string,
+  displayName: string,
+): Promise<ActionResult> {
+  const accountId = await currentAccountId();
+  return runAction(
+    async () => {
+      await requirePlatformAdmin(accountId);
+      await createLdapGroupDashboardAccount(String(groupDn ?? ""), String(name ?? ""), String(displayName ?? ""));
+    },
+    { revalidate: "/admin/accounts" },
+  );
+}
+
+/** Deletes an LDAP group account (never a person's). deleteGroupAccount checks Platform Admin and audits. */
+export async function deleteGroupAccountAction(groupId: string): Promise<ActionResult> {
+  const accountId = await currentAccountId();
+  return runAction(
+    async () => {
+      await deleteGroupAccount(accountId, groupId);
+    },
+    { revalidate: "/admin/accounts" },
+  );
+}
+
+/**
+ * Deletes a person's account, local or LDAP. deletePersonAccount checks
+ * Platform Admin, refuses your own account and the last Platform Admin, and
+ * audits. `targetId` comes from a .bind() on the account page, and is checked
+ * as a UUID there anyway.
+ */
+export async function deleteAccountAction(targetId: string): Promise<ActionResult> {
+  const accountId = await currentAccountId();
+  return runAction(
+    async () => {
+      await deletePersonAccount(accountId, String(targetId));
     },
     { revalidate: "/admin/accounts" },
   );

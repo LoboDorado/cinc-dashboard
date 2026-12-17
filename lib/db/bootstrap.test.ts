@@ -31,6 +31,12 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks());
 
+test("ensureDefaultServerRegistered does nothing when no server is configured in env", async () => {
+  getConfig.mockReturnValue({ serverUrl: undefined, webuiKey: undefined, sslNoVerify: false });
+  await ensureDefaultServerRegistered();
+  expect(query).not.toHaveBeenCalled();
+});
+
 test("ensureDefaultServerRegistered does nothing once a server is already registered", async () => {
   query.mockResolvedValueOnce({ rows: [{ n: 1 }] });
   await ensureDefaultServerRegistered();

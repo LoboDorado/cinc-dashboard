@@ -12,15 +12,22 @@ function explain(error: string): string {
   return error;
 }
 
-type AuthSource = "local" | "ldap";
+type AuthSource = "local" | "ldap" | "ldap_group";
 
-/** Create a new dashboard account, local (password) or LDAP-linked (DN). No role grant here -- that's a separate step on the account's own page. */
+/**
+ * Create a new dashboard account: local (password), LDAP-linked (a person's
+ * DN), or an LDAP group (a group's DN), whose members can sign in and get its
+ * roles. No role grant here -- that's a separate step on the account's own
+ * page.
+ */
 export function AccountForm({
   onCreateLocal,
   onCreateLdap,
+  onCreateLdapGroup,
 }: {
   onCreateLocal: (username: string, password: string, displayName: string) => Promise<ActionResult>;
   onCreateLdap: (username: string, ldapDn: string, displayName: string) => Promise<ActionResult>;
+  onCreateLdapGroup: (groupDn: string, name: string, displayName: string) => Promise<ActionResult>;
 }) {
   const router = useRouter();
   const [authSource, setAuthSource] = useState<AuthSource>("local");
@@ -38,7 +45,9 @@ export function AccountForm({
       const res =
         authSource === "local"
           ? await onCreateLocal(username, password, displayName)
-          : await onCreateLdap(username, ldapDn, displayName);
+          : authSource === "ldap"
+            ? await onCreateLdap(username, ldapDn, displayName)
+            : await onCreateLdapGroup(ldapDn, username, displayName);
       if ("ok" in res) {
         router.push("/admin/accounts");
         router.refresh();
@@ -80,25 +89,60 @@ export function AccountForm({
                 LDAP-linked
               </label>
             </div>
+            <div className="flex items-center gap-2">
+              <input
+                id="auth-source-ldap-group"
+                type="radio"
+                name="auth-source"
+                checked={authSource === "ldap_group"}
+                onChange={() => setAuthSource("ldap_group")}
+                className="h-4 w-4 border-border"
+              />
+              <label htmlFor="auth-source-ldap-group" className="text-sm text-text">
+                LDAP group
+              </label>
+            </div>
           </div>
         </fieldset>
 
+        {authSource === "ldap_group" && (
+          <div className="space-y-1">
+            <label htmlFor="account-group-dn" className="block text-sm text-muted">
+              Group DN
+            </label>
+            <Input
+              id="account-group-dn"
+              placeholder="CN=Dashboard_Users,OU=Groups,DC=example,DC=com"
+              value={ldapDn}
+              onChange={(e) => setLdapDn(e.target.value)}
+              required
+              aria-describedby="account-group-dn-help"
+            />
+            <p id="account-group-dn-help" className="text-xs text-muted">
+              Once you grant this group a role, its members can sign in with their directory password and
+              get its roles. They don&apos;t need accounts of their own: one is created at their first sign-in.
+            </p>
+          </div>
+        )}
+
         <div className="space-y-1">
           <label htmlFor="account-username" className="block text-sm text-muted">
-            Username
+            {authSource === "ldap_group" ? "Name (optional, defaults to the group's CN)" : "Username"}
           </label>
           <Input
             id="account-username"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            required
+            required={authSource !== "ldap_group"}
             autoFocus
           />
         </div>
 
         <div className="space-y-1">
           <label htmlFor="account-display-name" className="block text-sm text-muted">
-            Display name (optional, defaults to username)
+            {authSource === "ldap_group"
+              ? "Display name (optional, defaults to the name)"
+              : "Display name (optional, defaults to username)"}
           </label>
           <Input
             id="account-display-name"
@@ -121,7 +165,7 @@ export function AccountForm({
               autoComplete="new-password"
             />
           </div>
-        ) : (
+        ) : authSource === "ldap" ? (
           <div className="space-y-1">
             <label htmlFor="account-ldap-dn" className="block text-sm text-muted">
               Directory DN
@@ -138,7 +182,7 @@ export function AccountForm({
               A successful directory bind only logs this account in if it proves this exact DN.
             </p>
           </div>
-        )}
+        ) : null}
 
         {error && (
           <p role="alert" className="text-sm text-danger">
@@ -147,7 +191,7 @@ export function AccountForm({
         )}
 
         <Button type="submit" disabled={pending}>
-          {pending ? "Creating…" : "Create account"}
+          {pending ? "Creating…" : authSource === "ldap_group" ? "Create group" : "Create account"}
         </Button>
       </form>
     </Card>

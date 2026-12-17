@@ -28,9 +28,23 @@ test("reset-password on an unknown account rolls back and reports failure", asyn
     return { rows: [] };
   });
   expect(await runBreakGlass(pool, "reset-password", "nobody")).toBe(1);
-  expect(errSpy).toHaveBeenCalledWith('no account named "nobody" exists.');
+  expect(errSpy).toHaveBeenCalledWith('no account named "nobody" exists (an LDAP group can\'t be reset; use new-admin).');
   expect(client.query).toHaveBeenCalledWith("ROLLBACK");
   expect(client.release).toHaveBeenCalledOnce();
+});
+
+test("reset-password never turns an LDAP group into a login", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const updates: string[] = [];
+  client.query.mockImplementation(async (sql) => {
+    if (sql.startsWith("UPDATE dashboard_accounts")) {
+      updates.push(sql);
+      return { rowCount: 0 };
+    }
+    return { rows: [] };
+  });
+  expect(await runBreakGlass(pool, "reset-password", "Dashboard_Admins")).toBe(1);
+  expect(updates[0]).toContain("auth_source <> 'ldap_group'");
 });
 
 test("reset-password success hashes a new password, audits, commits, and prints it once", async () => {

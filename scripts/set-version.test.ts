@@ -128,6 +128,20 @@ describe("compose.yaml target", () => {
   it("reports the version it found when checking", () => {
     expect(inspect(t, COMPOSE_YAML, "0.5.0")).toEqual({ found: ["0.1.1"], ok: false });
   });
+
+  it("rewrites every service that runs the dashboard image, like migrate", () => {
+    const twoServices = `services:
+  migrate:
+    image: \${CINC_DASHBOARD_IMAGE:-ghcr.io/cinc-project/cinc-dashboard:0.1.1}
+  cinc-dashboard:
+    image: \${CINC_DASHBOARD_IMAGE:-ghcr.io/cinc-project/cinc-dashboard:0.1.1}
+  caddy:
+    image: caddy:2-alpine
+`;
+    const after = t.set(twoServices, "0.5.0");
+    expect(inspect(t, after, "0.5.0")).toEqual({ found: ["0.5.0", "0.5.0"], ok: true });
+    expect(after).toContain("    image: caddy:2-alpine\n");
+  });
 });
 
 describe("every target", () => {

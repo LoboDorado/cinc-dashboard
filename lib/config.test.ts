@@ -29,8 +29,8 @@ test("error names every missing required value", () => {
   } catch (e) {
     msg = (e as Error).message;
   }
-  expect(msg).toContain("CINC_SERVER_URL");
-  expect(msg).toContain("CINC_WEBUI_KEY");
+  expect(msg).not.toContain("CINC_SERVER_URL");
+  expect(msg).not.toContain("CINC_WEBUI_KEY");
   expect(msg).toContain("SESSION_SECRET");
   expect(msg).toContain("CINC_DASHBOARD_DATABASE_URL");
   expect(msg).toContain("CINC_DASHBOARD_ENCRYPTION_KEY");
@@ -163,10 +163,22 @@ test("reads the webui key from CINC_WEBUI_KEY_FILE", () => {
   expect(c.webuiKey).toContain("BEGIN RSA PRIVATE KEY");
 });
 
-test("requires either CINC_WEBUI_KEY or CINC_WEBUI_KEY_FILE", () => {
-  expect(() =>
-    loadConfig({ CINC_SERVER_URL: "https://s", SESSION_SECRET: "x".repeat(32) }),
-  ).toThrow(/CINC_WEBUI_KEY/);
+test("the server url and webui key are optional as a pair", () => {
+  const c = loadConfig({ ...base, CINC_SERVER_URL: undefined, CINC_WEBUI_KEY: undefined });
+  expect(c.serverUrl).toBeUndefined();
+  expect(c.webuiKey).toBeUndefined();
+});
+
+test("rejects a server url without a webui key", () => {
+  expect(() => loadConfig({ ...base, CINC_WEBUI_KEY: undefined })).toThrow(
+    /CINC_SERVER_URL\/CINC_WEBUI_KEY: set both/,
+  );
+});
+
+test("rejects a webui key without a server url", () => {
+  expect(() => loadConfig({ ...base, CINC_SERVER_URL: undefined })).toThrow(
+    /CINC_SERVER_URL\/CINC_WEBUI_KEY: set both/,
+  );
 });
 
 test("errors clearly when the key file is unreadable", () => {

@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { NAV } from "@/lib/nav";
+import { activeNavHref, NAV } from "@/lib/nav";
+import { listPath } from "@/lib/urls";
 
 /** Shared styling for a nav link; `active` gets the current-page treatment. */
 function navLinkClass(active: boolean): string {
@@ -16,39 +17,31 @@ function navLinkClass(active: boolean): string {
 }
 
 /**
- * The org's section links — one list rendered by both the desktop sidebar and
- * the phone drawer, so the two can't drift apart.
+ * The section links — one list rendered by both the desktop sidebar and the
+ * phone drawer, so the two can't drift apart. A `standalone` NAV entry (see
+ * lib/nav.ts) always links to its aggregated, scope-free route; any other
+ * entry links under the current org, so it only renders when `server`/`org`
+ * are given.
+ *
+ * Every entry is standalone now, so the list is the same on every page. It
+ * used to add the org's Dashboard at the top and its Role grants at the
+ * bottom on org pages, which made the sidebar change when someone opened a
+ * node from the aggregated Nodes list. The breadcrumb's org link reaches the
+ * org's Dashboard, and that page links to its Role grants.
  */
-export function PrimaryNavLinks({
-  server,
-  org,
-  canManageRoles = false,
-}: {
-  server: string;
-  org: string;
-  /** This account can reach this org's delegated role-grant admin surface (Platform/Server/Org Admin). */
-  canManageRoles?: boolean;
-}) {
+export function PrimaryNavLinks({ server, org }: { server?: string; org?: string }) {
   const pathname = usePathname();
-  const base = `/servers/${server}/orgs/${org}`;
-  const rolesHref = `${base}/admin/roles`;
+  const base = server && org ? `/servers/${server}/orgs/${org}` : null;
+  const items = NAV.filter((item) => item.standalone || base !== null).map((item) => ({
+    item,
+    href: item.standalone ? listPath(item.slug) : `${base}/${item.slug}`,
+  }));
+  // One current section, even where one nests under another (Profiles under Compliance).
+  const activeHref = activeNavHref(pathname, items.map((i) => i.href));
   return (
     <ul className="space-y-1">
-      {/* Dashboard is the org root, not an object section, so it lives outside
-          NAV and matches its path exactly — every sub-page's path starts with
-          `base`, so startsWith would keep it always active. */}
-      <li>
-        <Link
-          href={base}
-          aria-current={pathname === base ? "page" : undefined}
-          className={navLinkClass(pathname === base)}
-        >
-          Dashboard
-        </Link>
-      </li>
-      {NAV.map((item) => {
-        const href = `${base}/${item.slug}`;
-        const active = pathname.startsWith(href);
+      {items.map(({ item, href }) => {
+        const active = href === activeHref;
         return (
           <li key={item.slug}>
             <Link
@@ -61,17 +54,6 @@ export function PrimaryNavLinks({
           </li>
         );
       })}
-      {canManageRoles && (
-        <li className="mt-2 border-t border-border pt-2">
-          <Link
-            href={rolesHref}
-            aria-current={pathname.startsWith(rolesHref) ? "page" : undefined}
-            className={navLinkClass(pathname.startsWith(rolesHref))}
-          >
-            Role grants
-          </Link>
-        </li>
-      )}
     </ul>
   );
 }

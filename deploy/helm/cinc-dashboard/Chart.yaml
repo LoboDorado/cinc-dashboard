@@ -1,9 +1,9 @@
 apiVersion: v2
 name: cinc-dashboard
-description: Web console for a Cinc/Chef Infra Server
+description: A multi-server control plane for Cinc / Chef Infra Servers
 type: application
-version: 0.9.0
-appVersion: "0.9.0"
+version: 0.3.1
+appVersion: "0.3.1"
 home: https://github.com/cinc-project/cinc-dashboard
 sources:
   - https://github.com/cinc-project/cinc-dashboard
@@ -11,4 +11,4 @@ keywords:
   - cinc
   - chef
   - infra
-  - console
+  - dashboard

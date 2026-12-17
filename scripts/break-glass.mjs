@@ -62,13 +62,14 @@ export async function runBreakGlass(pool, mode, username, extra) {
     const passwordHash = await hashPassword(password);
 
     if (mode === "reset-password") {
+      // Never an LDAP group: that would make a login holding the whole group's grants.
       const { rowCount } = await client.query(
         `UPDATE dashboard_accounts SET password_hash = $1, auth_source = 'local', ldap_dn = NULL, updated_at = now()
-         WHERE username = $2`,
+         WHERE username = $2 AND auth_source <> 'ldap_group'`,
         [passwordHash, username],
       );
       if (rowCount === 0) {
-        console.error(`no account named "${username}" exists.`);
+        console.error(`no account named "${username}" exists (an LDAP group can't be reset; use new-admin).`);
         await client.query("ROLLBACK");
         return 1;
       }

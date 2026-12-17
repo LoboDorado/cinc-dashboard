@@ -2,7 +2,9 @@ import Link from "next/link";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { listDashboardAccounts } from "@/lib/admin/accounts";
+import { listDashboardAccounts, type AuthSource } from "@/lib/admin/accounts";
+
+const SOURCE_LABELS: Record<AuthSource, string> = { local: "Local", ldap: "LDAP", ldap_group: "LDAP group" };
 
 export default async function AdminAccountsPage() {
   const accounts = await listDashboardAccounts();
@@ -11,7 +13,7 @@ export default async function AdminAccountsPage() {
     <div className="space-y-4">
       <PageHeader
         title="Accounts"
-        description="Dashboard accounts, local or LDAP-linked. Role grants are managed per account."
+        description="Dashboard accounts, local or LDAP-linked, and LDAP groups, whose members get the group's roles. Role grants are managed per account."
         actions={
           <Link href="/admin/accounts/new" className={buttonClass()}>
             New account
@@ -42,7 +44,7 @@ export default async function AdminAccountsPage() {
                 <tr key={a.id} className="border-b border-border last:border-0">
                   <td className="px-4 py-2 font-medium text-text">{a.username}</td>
                   <td className="px-4 py-2 text-muted">{a.displayName}</td>
-                  <td className="px-4 py-2 text-muted">{a.authSource === "ldap" ? "LDAP" : "Local"}</td>
+                  <td className="px-4 py-2 text-muted">{SOURCE_LABELS[a.authSource]}</td>
                   <td className="px-4 py-2">
                     <div className="flex justify-end">
                       <Link href={`/admin/accounts/${a.id}`}>

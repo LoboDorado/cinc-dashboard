@@ -231,3 +231,26 @@ export async function listGrantsForAccount(accountId: string): Promise<RoleGrant
 
   return rows.map(mapGrantRow);
 }
+
+/**
+ * The grants `accountId` holds through the LDAP groups it was in at its last
+ * sign-in -- each with the group as `accountId`/`accountUsername` -- for its
+ * admin detail page. Revoking one revokes it from the whole group.
+ */
+export async function listGroupGrantsForAccount(accountId: string): Promise<RoleGrantSummary[]> {
+  const { rows } = await getPool().query<GrantListRow>(
+    `SELECT g.id, g.dashboard_account_id, a.username, g.role, g.server_id, g.org,
+            array_remove(array_agg(ot.object_type), NULL) AS object_types,
+            g.granted_by, g.granted_at
+     FROM dashboard_group_memberships m
+     JOIN role_grants g ON g.dashboard_account_id = m.group_account_id
+     JOIN dashboard_accounts a ON a.id = g.dashboard_account_id
+     LEFT JOIN role_grant_object_types ot ON ot.role_grant_id = g.id
+     WHERE m.account_id = $1
+     GROUP BY g.id, a.username
+     ORDER BY a.username, g.granted_at DESC`,
+    [accountId],
+  );
+
+  return rows.map(mapGrantRow);
+}

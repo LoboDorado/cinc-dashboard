@@ -22,7 +22,7 @@ const CHANGELOG = `${PREAMBLE}## 0.4.0 - 2026-06-30
 
 ## 0.1.0
 
-- Initial release of Cinc Console.
+- Initial release.
 `;
 
 describe("splitSections", () => {
@@ -82,7 +82,7 @@ describe("addRelease", () => {
     const after = addRelease(CHANGELOG, "0.5.0", "2026-07-29", ["Add a thing (#80)"]);
     expect(after.startsWith(`${PREAMBLE}## 0.5.0 - 2026-07-29\n`)).toBe(true);
     expect(after.indexOf("## 0.5.0")).toBeLessThan(after.indexOf("## 0.4.0"));
-    expect(after).toContain("## 0.1.0\n\n- Initial release of Cinc Console.\n");
+    expect(after).toContain("## 0.1.0\n\n- Initial release.\n");
   });
 
   it("absorbs an Unreleased section, keeping its hand-written prose", () => {
